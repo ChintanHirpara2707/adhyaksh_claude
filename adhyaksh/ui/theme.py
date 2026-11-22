@@ -92,11 +92,13 @@ footer,#MainMenu{{visibility:hidden}}
 [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover{{background:var(--border)}}
 [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"][aria-current="page"]{{
  background:var(--surface);border-left:3px solid var(--accent)}}
-.adhy-brand{{font-family:var(--font-brand);font-weight:400;font-size:1.45rem;line-height:1.2;letter-spacing:.06em;
- color:var(--text)!important;margin:0 0 .5rem 0}}
+.adhy-brand{{font-family:var(--font-brand);font-weight:600;font-size:9.5rem;line-height:3.5;letter-spacing:.24em;
+ color:var(--text)!important;margin:0 0 .9rem 0;padding-bottom:1.1rem;white-space:nowrap;
+ background:linear-gradient(var(--accent),var(--accent)) left bottom/3.5rem 3px no-repeat}}
+.adhy-brand::first-letter{{color:var(--accent)!important}}
 /* Collapsed sidebar: only the first letter, in the same font, beside the button that opens the sidebar. */
 .adhy-brand-mark{{display:none;position:fixed;top:17px;left:54px;z-index:999990;font-family:var(--font-brand);
- font-size:1.45rem;line-height:1;color:var(--text);pointer-events:none}}
+ font-size:1.45rem;line-height:1;color:var(--accent);pointer-events:none}}
 body:has([data-testid="stSidebar"][data-collapsed="true"]) .adhy-brand-mark{{display:block}}
 .adhy-header{{border-bottom:1px solid var(--border);margin-bottom:1.5rem;padding-bottom:.75rem}}
 .adhy-header h1{{margin:0;font-size:1.75rem}}

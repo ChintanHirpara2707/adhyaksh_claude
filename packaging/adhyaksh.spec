@@ -21,6 +21,7 @@ datas = [
     (str(ROOT / "app_pages"), "app_pages"),
     (str(ROOT / "adhyaksh"), "adhyaksh"),
     (str(ROOT / ".streamlit"), ".streamlit"),
+    (str(ROOT / "static"), "static"),  # the AGALE brand font (and the tab icon when present)
     (str(ROOT / "data" / "intents.csv"), "data"),
     (str(ROOT / "data" / "test_author.csv"), "data"),
     (str(ROOT / "data" / "test_codemixed.csv"), "data"),

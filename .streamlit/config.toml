@@ -40,6 +40,8 @@ borderColor = "#44433F"
 
 [server]
 headless = true
+# Serves static/ at app/static/ (the AGALE brand font; the tab icon when static/logo-mark.png exists).
+enableStaticServing = true
 
 [browser]
 gatherUsageStats = false

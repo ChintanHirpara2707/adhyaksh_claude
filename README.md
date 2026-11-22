@@ -173,6 +173,10 @@ downloaded models are kept in `data` and `models` next to the program. The `.env
   audit log (Activity page).
 - Only allow-listed applications can be opened. No user text is ever run as code.
 
+## Brand font
+
+The sidebar name uses the AGALE font (Agale Regular 1.000 by Pandeka Studio, `static/fonts/`, loaded locally); its files state "Copyright 2025 by Pandeka Studio. All rights reserved." and carry no licence text, so check your licence from Pandeka Studio before sharing or packaging it.
+
 ## Project layout
 
 | Folder | Contents |

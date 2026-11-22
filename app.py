@@ -1,11 +1,14 @@
 """ADHYAKSH entry point: page routing only."""
+from pathlib import Path
+
 import streamlit as st
 
 from adhyaksh import db, logging_setup
 from adhyaksh.services import shell
 from adhyaksh.ui import icons, theme
 
-st.set_page_config(page_title="ADHYAKSH", layout="wide")
+_MARK = Path(__file__).resolve().parent / "static" / "logo-mark.png"  # browser tab icon, only when the file is there
+st.set_page_config(page_title="ADHYAKSH", layout="wide", page_icon=str(_MARK) if _MARK.exists() else None)
 
 
 @st.cache_resource

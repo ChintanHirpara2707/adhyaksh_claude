@@ -46,6 +46,13 @@ FONT_UI = ('Inter, system-ui, "Segoe UI", "Noto Sans Devanagari", "Noto Sans Guj
            '"Nirmala UI", sans-serif')
 FONT_SERIF = 'Georgia, "Source Serif 4", "Noto Serif Devanagari", "Noto Serif Gujarati", serif'
 FONT_MONO = 'ui-monospace, "Cascadia Mono", Consolas, monospace'
+# The brand wordmark: AGALE (static/fonts, served by Streamlit's static file serving, never from the network), then
+# the serif stack so the name still reads well if the font file cannot be loaded.
+BRAND = "ADHYAKSH"
+FONT_BRAND = f'"Agale", {FONT_SERIF}'
+# Relative to the page address, so it also works under a base URL path; enableStaticServing serves static/ at app/static.
+FONT_FACE = ('@font-face{font-family:"Agale";src:url("app/static/fonts/agale.otf") format("opentype"),'
+             'url("app/static/fonts/agale.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}')
 
 
 def resolve(theme: str) -> dict[str, str]:
@@ -67,7 +74,8 @@ def build_css(theme: str) -> str:
 
 
 _STATIC = f"""
-:root{{--font-ui:{FONT_UI};--font-serif:{FONT_SERIF};--font-mono:{FONT_MONO};--radius:10px}}
+{FONT_FACE}
+:root{{--font-ui:{FONT_UI};--font-serif:{FONT_SERIF};--font-mono:{FONT_MONO};--font-brand:{FONT_BRAND};--radius:10px}}
 html,body,[data-testid="stApp"]{{background:var(--bg);color:var(--text);font-family:var(--font-ui);
  font-size:15.5px;line-height:1.6;transition:background-color .18s,color .18s,border-color .18s}}
 [data-testid="stHeader"]{{background:var(--bg)}}
@@ -84,7 +92,12 @@ footer,#MainMenu{{visibility:hidden}}
 [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover{{background:var(--border)}}
 [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"][aria-current="page"]{{
  background:var(--surface);border-left:3px solid var(--accent)}}
-.adhy-brand{{font-family:var(--font-serif);font-size:1.25rem;letter-spacing:.08em;margin:0 0 .5rem 0}}
+.adhy-brand{{font-family:var(--font-brand);font-weight:400;font-size:1.45rem;line-height:1.2;letter-spacing:.06em;
+ color:var(--text)!important;margin:0 0 .5rem 0}}
+/* Collapsed sidebar: only the first letter, in the same font, beside the button that opens the sidebar. */
+.adhy-brand-mark{{display:none;position:fixed;top:17px;left:54px;z-index:999990;font-family:var(--font-brand);
+ font-size:1.45rem;line-height:1;color:var(--text);pointer-events:none}}
+body:has([data-testid="stSidebar"][data-collapsed="true"]) .adhy-brand-mark{{display:block}}
 .adhy-header{{border-bottom:1px solid var(--border);margin-bottom:1.5rem;padding-bottom:.75rem}}
 .adhy-header h1{{margin:0;font-size:1.75rem}}
 .adhy-header p{{margin:.25rem 0 0 0}}
@@ -173,7 +186,7 @@ def sidebar_header() -> str:
     if "theme_toggle" not in st.session_state:
         st.session_state["theme_toggle"] = saved == "dark"
     with st.sidebar:
-        st.markdown('<p class="adhy-brand">ADHYAKSH</p>', unsafe_allow_html=True)
+        st.markdown(f'<p class="adhy-brand">{BRAND}</p>', unsafe_allow_html=True)  # live text in the AGALE font
         is_dark = st.toggle("Dark mode", key="theme_toggle")
     chosen = "dark" if is_dark else "light"
     if is_dark != (saved == "dark"):
@@ -206,7 +219,9 @@ def sync_script(theme: str, paths: list[str]) -> str:
 def inject(theme: str, paths: list[str] | None = None) -> None:
     import streamlit as st
 
-    st.markdown(build_css(theme), unsafe_allow_html=True)
+    # The CSS, plus the first letter of the brand that shows only while the sidebar is collapsed (same element: no gap).
+    st.markdown(build_css(theme) + f'<div class="adhy-brand-mark" aria-hidden="true">{BRAND[0]}</div>',
+                unsafe_allow_html=True)
     st.html(sync_script(theme, paths or ["/"]), unsafe_allow_javascript=True)
 
 

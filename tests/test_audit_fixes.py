@@ -131,3 +131,26 @@ def test_a_bare_yes_or_no_with_nothing_pending(word, monkeypatch):
                                      ("what is in notes.txt", False)])
 def test_name_shapes(text, ok):
     assert engine._looks_like_name(text) is ok
+
+
+# ---- 3. text given when a file is created is written -------------------------------------------------------------
+@pytest.mark.parametrize("text,name,content", [
+    ("create plan.txt with hello", "plan.txt", "hello"),
+    ("create a file plan.txt and write hello in it", "plan.txt", "hello"),
+    ("make plan.txt containing hello", "plan.txt", "hello"),
+    ("create a file named list.txt with buy milk and eggs", "list.txt", "buy milk and eggs"),
+    ("create notes.md with the text meeting at 10", "notes.md", "meeting at 10"),
+])
+def test_create_with_content_writes_the_text(text, name, content):
+    fresh_env()
+    cid = context.new_conversation()
+    r = _say(cid, text)
+    assert r["intent"] == "file_create"
+    assert (_work() / name).read_text(encoding="utf-8") == content
+
+
+def test_create_without_content_is_still_empty():
+    fresh_env()
+    cid = context.new_conversation()
+    _say(cid, "create plan.txt")
+    assert (_work() / "plan.txt").read_text(encoding="utf-8") == ""

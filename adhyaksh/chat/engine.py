@@ -861,7 +861,9 @@ def _file_intent(intent: str, text: str, slots: dict, ctx: context.Context, lang
     if intent == "file_create":
         if f and "." not in Path(f).name:
             f = f + ".txt"
-        res = files.create(f, router.find_content(text) or "", ctx=c)
+        made = router.match_create_with_content(text)
+        content = slots.get("content") or router.find_content(text) or (made.slots["content"] if made else "")
+        res = files.create(f, content, ctx=c)
         if res.ok:
             ctx.last_file = res.data["path"]
         return _Reply(_t("file_created", lang, path=res.data["path"]) if res.ok else _error_reply(res, lang), intent, action="file_create")

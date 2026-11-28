@@ -844,6 +844,25 @@ _BARE_DELETE = re.compile(r"^(?:please\s+)?(?:(?:delete|remove|erase|trash)(?:\s
                           r"(?:फाइल\s+)?(?:हटाओ|डिलीट\s+करो|मिटाओ)|(?:ફાઇલ\s+)?(?:કાઢી\s+નાખો|ડિલીટ\s+કરો))[\s.!]*$", re.IGNORECASE)
 
 
+# "create plan.txt with hello", "make plan.txt containing hello", "create a file plan.txt and write hello in it":
+# one file_create that writes the text.
+_CREATE_HEAD = (r"^(?:please\s+)?(?:create|make|new)\s+(?:a\s+|one\s+)?(?:new\s+)?(?:text\s+)?(?:file\s+)?(?:named\s+|called\s+)?"
+                r"(?P<f>[\w\-]+\.[A-Za-z0-9]{1,5})")
+_CREATE_WITH = re.compile(_CREATE_HEAD + r"\s+(?:with|containing|having|saying|that\s+says)\s+(?:the\s+)?(?:(?:text|content|contents|words?)\s+)?"
+                          r":?\s*(?P<c>.+?)[\s.!]*$", re.IGNORECASE)
+_CREATE_AND_WRITE = re.compile(_CREATE_HEAD + r",?\s+and\s+(?:then\s+)?(?:write|put|add|type)\s+(?P<c>.+?)\s+(?:in|into|inside|to)\s+"
+                               r"(?:it|that|this|the\s+file)[\s.!]*$", re.IGNORECASE)
+
+
+def match_create_with_content(text: str) -> Rule | None:
+    t = " ".join(text.split())
+    m = _CREATE_WITH.match(t) or _CREATE_AND_WRITE.match(t)
+    if not m:
+        return None
+    content = m.group("c").strip().strip("\"'“”")
+    return Rule("file_create", {"file": m.group("f"), "content": content}) if content else None
+
+
 def match_file_question(text: str) -> Rule | None:
     t = " ".join(text.split())
     if has_delete_word(t) or _FILE_ACTION.search(t) or not _FILE_QUESTION.search(t):
@@ -862,6 +881,9 @@ def understand(text: str) -> Rule | None:
         return fq
     if _BARE_DELETE.match(" ".join(text.split())):
         return Rule("file_delete", {})
+    made = match_create_with_content(text)
+    if made:
+        return made
     cw = match_cowork(text)
     if cw:
         return cw
@@ -1463,7 +1485,7 @@ def split_steps(text: str) -> list[tuple[str, "Rule"]] | None:
     """Split a request into two or more steps when every part is a recognised command. Returns None otherwise.
     A plain 'and' only splits when the next part starts like a new command, so 'tea and coffee' stays whole."""
     t = " ".join(text.split())
-    if len(t) > 300 or "\n" in text:
+    if len(t) > 300 or "\n" in text or match_create_with_content(t):
         return None
     parts = [p for p in _STRONG_SEP.split(t) if p and p.strip(" ,.")]
     pieces: list[str] = []

@@ -882,6 +882,25 @@ def match_fact_statement(text: str) -> Rule | None:
     return Rule("memory_save", {"fact": t.rstrip(".!")})
 
 
+# "which model do you use for each feature", "list your features with models", "what models does ADHYAKSH use":
+# answered from the capability text (help), even when a notebook has sources. A question that names a document,
+# file or source is left to the notebook.
+_MODELS_Q = re.compile(
+    r"\b(?:which|what)\s+(?:ai\s+|ml\s+|language\s+)?models?\b.{0,40}\b(?:you|u|adhyaksh|use[sd]?|using|for\s+each|behind|power\w*)\b|"
+    r"\b(?:features?|capabilit\w+|abilities)\b.{0,25}\bmodels?\b|\bmodels?\b.{0,25}\b(?:for|behind|per)\s+(?:each|every)\s+(?:feature|task|part)\b|"
+    r"\b(?:kaun|kon)\s*(?:sa|se|si)\s+models?\b.{0,30}\b(?:use|chal|lag)\w*|\b(?:kayu|kaya|kyu|kayo)\s+models?\b.{0,30}\b(?:use|vapr|chal)\w*",
+    re.IGNORECASE)
+_NAMES_SOURCE = re.compile(r"\b(?:files?|pdfs?|documents?|docs?|attach\w*|sources?|notebook|report|paper|notes|passages?)\b|"
+                           r"फाइल|दस्तावेज|नोटबुक|सोर्स|ફાઇલ|દસ્તાવેજ|નોટબુક|સોર્સ", re.IGNORECASE)
+
+
+def match_models_question(text: str) -> Rule | None:
+    t = " ".join(text.split())
+    if _has_file_extension(t) or _NAMES_SOURCE.search(t) or not _MODELS_Q.search(t):
+        return None
+    return Rule("help", {"models": True})
+
+
 def match_file_question(text: str) -> Rule | None:
     t = " ".join(text.split())
     if has_delete_word(t) or _FILE_ACTION.search(t) or not _FILE_QUESTION.search(t):
@@ -898,6 +917,9 @@ def understand(text: str) -> Rule | None:
     fq = match_file_question(text)
     if fq:
         return fq
+    mq = match_models_question(text)
+    if mq:
+        return mq
     if _BARE_DELETE.match(" ".join(text.split())):
         return Rule("file_delete", {})
     made = match_create_with_content(text)

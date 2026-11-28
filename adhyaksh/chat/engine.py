@@ -240,7 +240,7 @@ def _error_reply(res: Result, lang: str) -> str:
     return _t("error", lang, reason=res.message.rstrip(".") or "unknown error")
 
 
-_CAPABILITIES = persona.CAPABILITIES
+_CAPABILITIES = persona.FEATURES  # a refusal lists what can be done; the model list is for help questions
 
 
 def _cannot_do_yet(lang: str) -> str:
@@ -1032,9 +1032,10 @@ def _process(text: str, ctx: context.Context, convo_id: int, lang: str, mode: st
         # streamed model reply, after the user's own memory and documents had their chance to answer it.
         hit = _context_answer(text, ctx, lang)
         return hit if hit is not None else _llm_answer(text, convo_id, lang, "knowledge_question")
-    fq = router.match_file_question(text)
+    fq = router.match_file_question(text) or router.match_models_question(text)
     if fq is not None:
-        # A question about a named document is answered from it, on every path; it is never a file command.
+        # A question about a named document is answered from it, and a question about the models from the capability
+        # text, on every path (before the agent and the notebook); neither is a file command.
         return _dispatch(fq.intent, text, fq.slots, ctx, convo_id, lang, mode=mode)
     if agent_native.available():
         fast = frames.command(text) if config.get("routing") == "local_first" else None

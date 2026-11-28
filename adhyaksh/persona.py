@@ -25,7 +25,7 @@ STYLE = (
 )
 
 # What the assistant can do, for 'help' and for requests it cannot carry out (kept in step with the tools).
-CAPABILITIES = (
+FEATURES = (
     "I can work with files and folders (create, read, edit, delete, search) and make Excel and Word files; open, close, "
     "switch between, minimise and maximise apps; set the volume, microphone and screen brightness; switch Wi-Fi and "
     "Bluetooth; lock, sleep, restart or shut down the PC (asking first where it matters); show the battery and system "
@@ -33,3 +33,19 @@ CAPABILITIES = (
     "you; answer from your documents; read text and objects in photos; and, with cloud use allowed, read web pages and "
     "look things up."
 )
+
+# Which model does what (names only; checked against requirements-optional.txt, nlu/models.py, llm/, voice/stt.py,
+# vision/ and rag/embedder.py).
+MODELS = (
+    "Models used:\n"
+    "- Command understanding: fixed rules first, then TF-IDF with Logistic Regression and a calibrated linear SVM, "
+    "plus an optional PyTorch MLP.\n"
+    "- Open questions and tool calling: Groq, Gemini, Ollama or an OpenAI-compatible model, chosen in Settings "
+    "(cloud models need your consent).\n"
+    "- Speech to text: faster-whisper on this PC, or the browser's speech recognition.\n"
+    "- Object detection: YOLOv8 (with a YOLOv8 classifier for whole-scene labels).\n"
+    "- Reading text in images: RapidOCR, with Tesseract as a fallback.\n"
+    "- Document search: fastembed multilingual embeddings, Gemini embeddings with consent, or offline TF-IDF."
+)
+
+CAPABILITIES = FEATURES + "\n\n" + MODELS

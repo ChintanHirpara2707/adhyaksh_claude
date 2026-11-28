@@ -154,3 +154,46 @@ def test_create_without_content_is_still_empty():
     cid = context.new_conversation()
     _say(cid, "create plan.txt")
     assert (_work() / "plan.txt").read_text(encoding="utf-8") == ""
+
+
+# ---- 4. memory and identity ----------------------------------------------------------------------------------------
+def test_a_new_value_replaces_the_stored_fact_and_says_so():
+    fresh_env()
+    cid = context.new_conversation()
+    assert _say(cid, "my car is Audi")["reply"].startswith("Saved to memory")
+    r = _say(cid, "my car is BMW")
+    assert r["intent"] == "memory_save" and r["reply"].startswith("Updated in memory") and "Audi" in r["reply"]
+    from adhyaksh.memory import store
+    assert store.by_attribute("car")["value"] == "BMW"
+    assert "BMW" in _say(cid, "what is my car")["reply"]
+
+
+@pytest.mark.parametrize("text", ["my volume is low", "my laptop is slow", "my name is Priya", "my car is what?"])
+def test_device_words_names_and_questions_are_not_facts(text):
+    assert router.match_fact_statement(text) is None
+
+
+@pytest.mark.parametrize("text", ["my full name is Chintan Hirpara", "my name is Chintan Hirpara"])
+def test_the_full_name_is_saved(text):
+    fresh_env()
+    cid = context.new_conversation()
+    r = _say(cid, text)
+    assert r["intent"] == "set_identity"
+    from adhyaksh.chat import identity
+    assert identity.get_name() == "Chintan Hirpara"
+
+
+def test_a_nickname_is_kept_as_given():
+    fresh_env()
+    cid = context.new_conversation()
+    _say(cid, "call me Chintan sir")
+    from adhyaksh.chat import identity
+    assert identity.get_name() == "Chintan sir"
+
+
+def test_the_general_prompt_lists_the_capabilities():
+    fresh_env()
+    from adhyaksh import persona
+    cid = context.new_conversation()
+    prompt = engine._general_prompt("which features do you have", cid)
+    assert persona.CAPABILITIES in prompt

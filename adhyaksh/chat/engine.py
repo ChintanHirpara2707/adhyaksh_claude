@@ -287,7 +287,8 @@ def _need(ctx: context.Context, intent: str, need: str, slots: dict, question: s
 def _general_prompt(text: str, convo_id: int) -> str:
     """System prompt, user's name, recent turns and the new question as one prompt."""
     name = identity.get_name()
-    parts = [llm.SYSTEM_PROMPT]
+    parts = [llm.SYSTEM_PROMPT,
+             "When asked what you can do or which features you have, answer from this list only: " + persona.CAPABILITIES]
     if name:
         parts.append(f"The user's name is {name}.")
     turns = [m for m in context.history(convo_id)[:-1] if m["content"]][-8:]

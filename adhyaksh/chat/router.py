@@ -863,6 +863,25 @@ def match_create_with_content(text: str) -> Rule | None:
     return Rule("file_create", {"file": m.group("f"), "content": content}) if content else None
 
 
+# "my car is BMW": a plain personal fact is saved (or updates the stored value). Names go to the profile, and
+# device or system words ("my volume is low", "my laptop is slow") are left to their own commands.
+_FACT_EN = re.compile(r"^my\s+[\w' ]{1,30}?\s+(?:is|are)\s+\S", re.IGNORECASE)
+_NOT_FACT_WORDS = {"name", "naam", "volume", "brightness", "battery", "internet", "mic", "microphone", "speaker", "sound",
+                   "pc", "laptop", "computer", "system", "disk", "ram", "cpu", "memory", "storage", "screen", "clipboard",
+                   "wifi", "wi-fi", "bluetooth", "network", "connection", "reminder", "reminders", "file", "files", "folder",
+                   "downloads", "documents", "desktop", "notebook", "sources", "question", "request", "command"}
+
+
+def match_fact_statement(text: str) -> Rule | None:
+    t = " ".join(text.split()).strip()
+    if "?" in t or len(t.split()) > 12 or _has_file_extension(t) or not _FACT_EN.match(t):
+        return None
+    fact = mem_facts.parse_statement(t)
+    if fact is None or set(fact.attribute.split()) & _NOT_FACT_WORDS:
+        return None
+    return Rule("memory_save", {"fact": t.rstrip(".!")})
+
+
 def match_file_question(text: str) -> Rule | None:
     t = " ".join(text.split())
     if has_delete_word(t) or _FILE_ACTION.search(t) or not _FILE_QUESTION.search(t):
@@ -884,6 +903,12 @@ def understand(text: str) -> Rule | None:
     made = match_create_with_content(text)
     if made:
         return made
+    name, conf = identity.extract_name(text)
+    if name and re.search(r"\bmy\s+full\s+name\b", text, re.IGNORECASE):
+        return Rule("set_identity", {"name": name, "conf": conf})
+    fact = match_fact_statement(text)
+    if fact:
+        return fact
     cw = match_cowork(text)
     if cw:
         return cw

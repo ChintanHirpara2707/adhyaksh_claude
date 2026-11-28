@@ -816,7 +816,7 @@ def match_tab_close(text: str) -> Rule | None:
 
 # An explicit delete word in any of the five language styles. A file is only ever deleted when one is present.
 DELETE_WORD = re.compile(r"\b(?:delete|remove|erase|trash|discard|wipe|get\s+rid\s+of|hata\w*|mita\w*|kadh\w*|kaadh\w*|"
-                         r"bhuns\w*|nikal\w*)\b|हटा|मिटा|डिलीट|निकाल|કાઢ|ડિલીટ|હટાવ|ભૂંસ", re.IGNORECASE)
+                         r"bhuns\w*|bhus\w*|bhoons\w*|nikal\w*)\b|हटा|मिटा|डिलीट|निकाल|કાઢ|ડિલીટ|હટાવ|ભૂંસ", re.IGNORECASE)
 
 
 def has_delete_word(text: str) -> bool:

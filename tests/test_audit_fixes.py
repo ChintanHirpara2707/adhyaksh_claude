@@ -197,3 +197,19 @@ def test_the_general_prompt_lists_the_capabilities():
     cid = context.new_conversation()
     prompt = engine._general_prompt("which features do you have", cid)
     assert persona.CAPABILITIES in prompt
+
+
+# ---- found by the full suite and the evals after the fixes above -------------------------------------------------
+@pytest.mark.parametrize("text", ["stop listening", "stop talking", "stop chrome"])
+def test_short_commands_that_start_with_stop_are_not_a_bare_no(text):
+    fresh_env()
+    cid = context.new_conversation()
+    assert _say(cid, text)["intent"] != "no_pending"
+
+
+def test_gujlish_bhusi_is_a_delete_word():
+    assert router.has_delete_word("old.txt ne bhusi nakho")
+
+
+def test_a_named_reply_with_call_it_is_a_name():
+    assert engine._looks_like_name("call it my list")

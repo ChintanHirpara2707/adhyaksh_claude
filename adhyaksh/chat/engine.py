@@ -276,7 +276,9 @@ def _looks_like_name(text: str, need: str = "file") -> bool:
         return True
     if ("\\" in t or "/" in t) and len(t.split()) <= 3:
         return True
-    return len(t.split()) <= (3 if need == "folder" else 1) and len(t) <= 60 and bool(re.fullmatch(r"[\w\-. ]+", t))
+    named = router.clean_slot_name(t)  # "call it my list" names the file "my list"
+    words = 3 if need == "folder" or named.casefold() != t.casefold() else 1
+    return len(named.split()) <= words and len(named) <= 60 and bool(re.fullmatch(r"[\w\-. ]+", named))
 
 
 def _need(ctx: context.Context, intent: str, need: str, slots: dict, question: str, lang: str) -> _Reply:
@@ -1017,7 +1019,7 @@ def _process(text: str, ctx: context.Context, convo_id: int, lang: str, mode: st
         else:
             slots["content"] = text.strip()
         return _dispatch(p["intent"], text, slots, ctx, convo_id, lang, mode=mode)
-    if answer is not None and len(text.split()) <= 2:
+    if answer is not None and len(text.split()) <= 2 and router.understand(text) is None:
         # A bare "yes" or "no" with no question open: say so instead of guessing a command for it.
         return _Reply("There is nothing waiting for a yes or no right now. What would you like me to do?", "no_pending",
                       action="no_pending")

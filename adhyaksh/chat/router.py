@@ -838,6 +838,12 @@ _FILE_QUESTION = re.compile(
 _FILE_ACTION = re.compile(r"\b(?:create|make|new|write|append|add|rename|move|copy|open|launch|run)\b", re.IGNORECASE)
 
 
+# "delete" with no target: ask which file (the answer must then look like a name).
+_BARE_DELETE = re.compile(r"^(?:please\s+)?(?:(?:delete|remove|erase|trash)(?:\s+(?:a|the|my|one))?(?:\s+file)?|"
+                          r"(?:file\s+)?(?:delete|remove)\s+(?:karo|kar\s+do|kari\s+do|kari\s+nakho)|(?:file\s+)?(?:hatao|hata\s+do|mitao|kadhi\s+nakho)|"
+                          r"(?:फाइल\s+)?(?:हटाओ|डिलीट\s+करो|मिटाओ)|(?:ફાઇલ\s+)?(?:કાઢી\s+નાખો|ડિલીટ\s+કરો))[\s.!]*$", re.IGNORECASE)
+
+
 def match_file_question(text: str) -> Rule | None:
     t = " ".join(text.split())
     if has_delete_word(t) or _FILE_ACTION.search(t) or not _FILE_QUESTION.search(t):
@@ -854,6 +860,8 @@ def understand(text: str) -> Rule | None:
     fq = match_file_question(text)
     if fq:
         return fq
+    if _BARE_DELETE.match(" ".join(text.split())):
+        return Rule("file_delete", {})
     cw = match_cowork(text)
     if cw:
         return cw

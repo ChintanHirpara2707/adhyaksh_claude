@@ -77,3 +77,57 @@ def test_delete_words_in_every_style(text):
 @pytest.mark.parametrize("text", ["can you know X.docx file", "what is the capital of india", "show notes.txt"])
 def test_no_delete_word(text):
     assert not router.has_delete_word(text)
+
+
+# ---- 2. a pending slot question takes only a name ------------------------------------------------------------------
+def test_a_sentence_after_which_file_is_handled_normally_and_deletes_nothing():
+    fresh_env()
+    cid = context.new_conversation()
+    assert _say(cid, "delete")["reply"] == "Which file name should I use?"
+    r = _say(cid, "what is the capital of india")
+    assert r["intent"] != "file_delete" and not r.get("confirmation")
+    assert context.get(cid).pending_slot is None
+
+
+def test_a_file_name_answers_the_pending_question():
+    fresh_env()
+    (_work() / "notes.txt").write_text("x", encoding="utf-8")
+    cid = context.new_conversation()
+    _say(cid, "delete")
+    r = _say(cid, "notes.txt")
+    assert r["intent"] == "file_delete" and r.get("confirmation")  # still needs a yes
+    assert (_work() / "notes.txt").exists()
+
+
+@pytest.mark.parametrize("word", ["no", "cancel", "never mind", "rehne do"])
+def test_cancel_words_clear_the_pending_question(word):
+    fresh_env()
+    cid = context.new_conversation()
+    _say(cid, "delete")
+    r = _say(cid, word)
+    assert "Cancelled" in r["reply"] and context.get(cid).pending_slot is None
+
+
+def test_yes_is_not_a_file_name():
+    fresh_env()
+    cid = context.new_conversation()
+    _say(cid, "delete")
+    r = _say(cid, "yes")
+    assert r["reply"] == "Which file name should I use?" and context.get(cid).pending_slot is not None
+
+
+@pytest.mark.parametrize("word", ["yes", "no", "haan", "ના"])
+def test_a_bare_yes_or_no_with_nothing_pending(word, monkeypatch):
+    fresh_env()
+    (_work() / "notes.txt").write_text("The meeting is on Friday.", encoding="utf-8")
+    cid = context.new_conversation()
+    _say(cid, "can you know notes.txt file")  # a notebook source exists, so a summary would be possible
+    r = _say(cid, word)
+    assert r["intent"] == "no_pending" and "nothing waiting" in r["reply"]
+
+
+@pytest.mark.parametrize("text,ok", [("notes.txt", True), ("plan", True), ("C:/work/plan.txt", True), ("budget 2026.xlsx", True),
+                                     ("what is the capital of india", False), ("yes", False), ("open chrome and play music", False),
+                                     ("what is in notes.txt", False)])
+def test_name_shapes(text, ok):
+    assert engine._looks_like_name(text) is ok

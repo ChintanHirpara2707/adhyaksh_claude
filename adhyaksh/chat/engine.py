@@ -266,8 +266,21 @@ def _confirm_reply(res: Result, lang: str, ctx: context.Context, retry, intent: 
     return _Reply(text, intent, action=d["action"], confirmation={"token": d["token"], "action": d["action"], "target": d["target"]})
 
 
+def _looks_like_name(text: str, need: str = "file") -> bool:
+    """True when a reply to "Which file name should I use?" looks like a name or path: a known extension, a path, or a
+    short single token (a folder name may be up to three words). A sentence ("what is the capital of india") is not."""
+    t = text.strip().strip("\"'").rstrip("!?")
+    if not t or speech.yes_no(t) is not None or _is_question(t):
+        return False
+    if router.find_file(t) and len(t.split()) <= 4:
+        return True
+    if ("\\" in t or "/" in t) and len(t.split()) <= 3:
+        return True
+    return len(t.split()) <= (3 if need == "folder" else 1) and len(t) <= 60 and bool(re.fullmatch(r"[\w\-. ]+", t))
+
+
 def _need(ctx: context.Context, intent: str, need: str, slots: dict, question: str, lang: str) -> _Reply:
-    ctx.pending_slot = {"intent": intent, "need": need, "slots": slots}
+    ctx.pending_slot = {"intent": intent, "need": need, "slots": slots, "question": question}
     return _Reply(question, intent, action="clarify")
 
 
@@ -967,10 +980,19 @@ def _process(text: str, ctx: context.Context, convo_id: int, lang: str, mode: st
     ctx.pending_agent_confirm = None
     ctx.pending_name = None
     ctx.agent_steps = None
+    p = None
     if ctx.pending_slot:
         p, ctx.pending_slot = ctx.pending_slot, None
-        if low in NO or answer is False and len(text.split()) <= 3:
+        if low in NO or low in _DROP_REQUEST or answer is False and len(text.split()) <= 3:
             return _Reply(_t("cancelled", lang), p["intent"])
+        if answer is True and len(text.split()) <= 3:
+            # "yes" is not a name: ask the same question again.
+            ctx.pending_slot = p
+            return _Reply(p.get("question") or "Please give the name, or say cancel.", p["intent"], action="clarify")
+        if p["need"] in ("file", "folder") and not _looks_like_name(text, p["need"]):
+            # A full sentence is a new request, never the missing name: drop the question and handle it normally.
+            p = None
+    if ctx.pending_slot is None and p is not None:
         slots = dict(p["slots"])
         if p["need"] == "file":
             slots["file"] = router.find_file(text) or router.clean_slot_name(text)
@@ -992,6 +1014,10 @@ def _process(text: str, ctx: context.Context, convo_id: int, lang: str, mode: st
         else:
             slots["content"] = text.strip()
         return _dispatch(p["intent"], text, slots, ctx, convo_id, lang, mode=mode)
+    if answer is not None and len(text.split()) <= 2:
+        # A bare "yes" or "no" with no question open: say so instead of guessing a command for it.
+        return _Reply("There is nothing waiting for a yes or no right now. What would you like me to do?", "no_pending",
+                      action="no_pending")
     negated = frames.negated_command(text)
     if negated is not None:
         # "don't open notepad", "chrome band mat karo": never executed, on any path (rules, classifier or model).

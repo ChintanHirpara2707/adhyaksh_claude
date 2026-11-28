@@ -762,6 +762,8 @@ def _dispatch_inner(intent: str, text: str, slots: dict, ctx: context.Context, c
             return _Reply(_error_reply(res, lang), intent, action="office_create")
         return _Reply(_t("doc_created", lang, name=res.data["path"].replace("\\", "/").split("/")[-1], folder=res.data["folder"]),
                       intent, action="office_create")
+    if intent == "file_question":
+        return _file_question_reply(text, slots, ctx, lang, c)
     if intent in ("file_create", "file_read", "file_update", "file_delete", "file_search"):
         return _file_intent(intent, text, slots, ctx, lang, c)
     if intent in COWORK_INTENTS:
@@ -781,6 +783,49 @@ def _dispatch_inner(intent: str, text: str, slots: dict, ctx: context.Context, c
             return _llm_answer(text, convo_id, lang, "knowledge_question")
         return _Reply(_cannot_do_yet(lang), "out_of_scope")
     return _Reply(_cannot_do_yet(lang), "unknown")
+
+
+# Words that only frame a question about a file ("can you know X.docx file"); what is left is the real question.
+_FILE_Q_FRAME = re.compile(r"\b(?:please|can|could|do|did|will|would|you|know|understand|have|any|idea|knowledge|info\w*|about|of|on|"
+                           r"what|does|is|the|my|this|file|document|doc|say|says|contain|tell|me|mention|cover|talk|explain|in|"
+                           r"ke|baare|mein|me|vishe|kya|shu|kuch|kai)\b|के\s+बारे\s+में|વિશે|क्या|શું|[?.!,]", re.IGNORECASE)
+
+
+def _file_question_reply(text: str, slots: dict, ctx: context.Context, lang: str, c: dict) -> _Reply:
+    """A question about a named document in the work folder: add it to the active notebook (once), then answer from
+    it with citations. Nothing is changed on disk."""
+    from adhyaksh.rag import loader
+    intent = "file_question"
+    name = slots.get("file") or router.find_file(text) or ""
+    found = files.search(name, ctx=c)
+    matches = [m for m in (found.data or {}).get("matches", []) if Path(m).name.casefold() == name.casefold()] if found.ok else []
+    if not matches:
+        return _Reply(f"I could not find a file named {name} in your work folder.", intent, action="file_question")
+    path = matches[0]
+    ctx.last_file = path
+    if sources.active_id() not in {n["id"] for n in sources.list_notebooks()}:
+        sources.create_notebook("General")
+    notebook = sources.active()
+    note = ""
+    source = sources.find_source(name)
+    if source is None or source["filename"].casefold() != name.casefold():
+        res = loader.ingest(path, notebook_id=notebook["id"])
+        if not res.ok:
+            return _Reply(f"I found {name} but could not read it: {res.message}", intent, action="file_question")
+        note = f"Added {name} to the notebook {notebook['name']}.\n\n"
+    ctx.has_sources = True
+    rest = " ".join(_FILE_Q_FRAME.sub(" ", re.sub(re.escape(name), " ", text, flags=re.IGNORECASE)).split())
+    if len(rest) >= 3:
+        res = answerer.answer(f"{rest} ({name})", notebook_id=notebook["id"])
+        if res.data.get("found"):
+            return _Reply(note + res.data["answer"], intent, action="doc_answer", sources=res.data["sources"])
+    res = sources.summarize(name, ctx=c)
+    if not res.ok:
+        return _Reply(note + _error_reply(res, lang), intent, action="file_question")
+    summary = res.data["summaries"][0]
+    cite = [{"n": 1, "file": summary["file"], "location": "whole document", "score": 1.0}]
+    return _Reply(f"{note}{summary['file']} says:\n{summary['summary']} [1]\n\nSources:\n[1] {summary['file']}", intent,
+                  action="doc_answer", sources=cite)
 
 
 def _file_intent(intent: str, text: str, slots: dict, ctx: context.Context, lang: str, c: dict) -> _Reply:
@@ -956,6 +1001,10 @@ def _process(text: str, ctx: context.Context, convo_id: int, lang: str, mode: st
         # streamed model reply, after the user's own memory and documents had their chance to answer it.
         hit = _context_answer(text, ctx, lang)
         return hit if hit is not None else _llm_answer(text, convo_id, lang, "knowledge_question")
+    fq = router.match_file_question(text)
+    if fq is not None:
+        # A question about a named document is answered from it, on every path; it is never a file command.
+        return _dispatch(fq.intent, text, fq.slots, ctx, convo_id, lang, mode=mode)
     if agent_native.available():
         fast = frames.command(text) if config.get("routing") == "local_first" else None
         if fast is not None:
@@ -986,6 +1035,9 @@ def _process(text: str, ctx: context.Context, convo_id: int, lang: str, mode: st
     if intent == "unknown" and conf == 0.0 and not registry.available():
         return _Reply("No trained model is active. Run: python -m adhyaksh.nlu.train --all", "unknown", 0.0)
     threshold = config.get_float("confidence_threshold")
+    if intent == "file_delete" and not router.has_delete_word(text):
+        # Deleting needs an explicit delete word; a guess from the classifier is never enough.
+        conf = 0.0
     if _general_override(text, intent):
         # Unsupported by the text: answer as a general question instead of running a tool intent.
         r = _dispatch("knowledge_question", text, {}, ctx, convo_id, lang, mode=mode)

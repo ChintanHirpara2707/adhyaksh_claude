@@ -1,0 +1,79 @@
+"""Fixes from an audit of real chats (2026-11-28). Offline: no app is started and no model is called; files live in a
+temporary work folder.
+1. a question about a named file ("can you know X.docx file") was sent to file_create or file_delete;
+2. a pending slot question swallowed the next sentence ("what is the capital of india" became a file to delete);
+3. "create plan.txt with hello" created an empty file;
+4. "my car is BMW" recalled the old value instead of updating it; "my full name is ..." was not saved."""
+from pathlib import Path
+
+import pytest
+
+from adhyaksh import config
+from adhyaksh.chat import context, engine, router
+from adhyaksh.nlu import registry
+from adhyaksh.rag import sources
+from tests.helpers import fresh_env
+
+
+def _work() -> Path:
+    return Path(config.get("default_work_folder"))
+
+
+def _say(cid: int, text: str) -> dict:
+    return engine.handle_message(text, cid).data
+
+
+# ---- 1. file questions never delete ------------------------------------------------------------------------------
+@pytest.mark.parametrize("text", ["can you know X.docx file", "what does the file notes.txt say", "do you know about report.pdf",
+                                  "tell me about plan.md", "what is notes.txt about", "notes.txt ke baare me kya likha hai"])
+def test_file_questions_route_to_file_question(text):
+    rule = router.understand(text)
+    assert rule is not None and rule.intent == "file_question"
+
+
+@pytest.mark.parametrize("text", ["delete notes.txt", "remove report.pdf", "notes.txt delete karo", "notes.txt hatao",
+                                  "notes.txt kadhi nakho", "notes.txt हटाओ", "create notes.txt", "read notes.txt"])
+def test_commands_are_not_file_questions(text):
+    assert router.match_file_question(text) is None
+
+
+def test_a_question_about_an_existing_file_adds_it_and_answers_with_a_citation():
+    fresh_env()
+    (_work() / "notes.txt").write_text("The meeting is on Friday at 10 am in room 4.", encoding="utf-8")
+    cid = context.new_conversation()
+    r = _say(cid, "can you know notes.txt file")
+    assert r["intent"] == "file_question"
+    assert "Added notes.txt" in r["reply"] and "Friday" in r["reply"] and "[1] notes.txt" in r["reply"]
+    assert sources.find_source("notes.txt") is not None
+    r = _say(cid, "what does notes.txt say about the meeting")
+    assert "Friday" in r["reply"] and "[1]" in r["reply"] and "Added" not in r["reply"]  # indexed once
+    assert (_work() / "notes.txt").exists()
+
+
+def test_a_question_about_a_missing_file_says_so_and_creates_nothing():
+    fresh_env()
+    cid = context.new_conversation()
+    r = _say(cid, "can you know X.docx file")
+    assert r["intent"] == "file_question" and "could not find" in r["reply"]
+    assert not (_work() / "X.docx").exists()
+
+
+def test_the_classifier_alone_never_deletes(monkeypatch):
+    fresh_env()
+    (_work() / "budget.txt").write_text("x", encoding="utf-8")
+    monkeypatch.setattr(registry, "available", lambda: True)
+    monkeypatch.setattr(registry, "predict", lambda text: ("file_delete", 0.99, 0.9))
+    cid = context.new_conversation()
+    r = _say(cid, "budget.txt is it still useful")
+    assert r["intent"] != "file_delete" and not r.get("confirmation")
+    assert (_work() / "budget.txt").exists()
+
+
+@pytest.mark.parametrize("text", ["delete", "remove", "erase", "hatao", "mitao", "kadhi nakho", "हटाओ", "ડિલીટ"])
+def test_delete_words_in_every_style(text):
+    assert router.has_delete_word(text)
+
+
+@pytest.mark.parametrize("text", ["can you know X.docx file", "what is the capital of india", "show notes.txt"])
+def test_no_delete_word(text):
+    assert not router.has_delete_word(text)

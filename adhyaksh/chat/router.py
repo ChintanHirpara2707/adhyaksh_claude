@@ -814,11 +814,46 @@ def match_tab_close(text: str) -> Rule | None:
     return Rule("app_close", {"app": " ".join(words)}) if words else None
 
 
+# An explicit delete word in any of the five language styles. A file is only ever deleted when one is present.
+DELETE_WORD = re.compile(r"\b(?:delete|remove|erase|trash|discard|wipe|get\s+rid\s+of|hata\w*|mita\w*|kadh\w*|kaadh\w*|"
+                         r"bhuns\w*|nikal\w*)\b|हटा|मिटा|डिलीट|निकाल|કાઢ|ડિલીટ|હટાવ|ભૂંસ", re.IGNORECASE)
+
+
+def has_delete_word(text: str) -> bool:
+    return bool(DELETE_WORD.search(text or ""))
+
+
+# A question about a named document ("can you know report.docx", "what does notes.txt say"): read it into the
+# notebook and answer from it. Never a file command.
+_DOC_FILE = r"[\w\-]+\.(?:pdf|docx|txt|md)\b"
+_FILE_QUESTION = re.compile(
+    rf"^(?:please\s+)?(?:can|could|do|did|will|would)\s+you\s+(?:know|understand)\b(?:\s+(?:about|of))?.*?{_DOC_FILE}|"
+    rf"^(?:please\s+)?(?:do|did)\s+you\s+have\s+(?:any\s+)?(?:idea|knowledge|info\w*)\s+(?:about|of|on)\s+.*?{_DOC_FILE}|"
+    rf"^(?:please\s+)?what\s+(?:does|do|did)\s+(?:the\s+|my\s+|this\s+)?(?:file\s+|document\s+|doc\s+)?{_DOC_FILE}(?:\s+file)?\s+"
+    rf"(?:say|says|contain|tell|mention|cover|talk\s+about)\b|"
+    rf"^(?:please\s+)?(?:tell\s+me|explain)\s+(?:about\s+|what\s+is\s+in\s+)?(?:the\s+|my\s+)?(?:file\s+|document\s+)?{_DOC_FILE}|"
+    rf"^(?:please\s+)?what\s+is\s+(?:the\s+|my\s+)?(?:file\s+)?{_DOC_FILE}(?:\s+file)?\s+about\b|"
+    rf"{_DOC_FILE}(?:\s+file)?\s+(?:ke\s+baare\s+m(?:e|ein)|vishe|के\s+बारे\s+में|વિશે)\s+(?:kya|shu|क्या|શું|kuch|kai)\b",
+    re.IGNORECASE)
+_FILE_ACTION = re.compile(r"\b(?:create|make|new|write|append|add|rename|move|copy|open|launch|run)\b", re.IGNORECASE)
+
+
+def match_file_question(text: str) -> Rule | None:
+    t = " ".join(text.split())
+    if has_delete_word(t) or _FILE_ACTION.search(t) or not _FILE_QUESTION.search(t):
+        return None
+    f = re.search(_DOC_FILE, t, re.IGNORECASE)
+    return Rule("file_question", {"file": f.group(0)}) if f else None
+
+
 def understand(text: str) -> Rule | None:
     """Rules on the raw text, then on the cleaned text, then the extended rules on both."""
     mem = match_memory(text)  # on the raw text: multi-line data must keep its line breaks
     if mem:
         return mem
+    fq = match_file_question(text)
+    if fq:
+        return fq
     cw = match_cowork(text)
     if cw:
         return cw

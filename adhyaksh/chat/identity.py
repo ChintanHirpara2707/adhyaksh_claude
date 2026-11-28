@@ -17,7 +17,7 @@ STOP = {"ready", "fine", "good", "great", "okay", "ok", "sure", "happy", "sad", 
         "क्या", "कौन", "याद", "बताओ", "बताइए", "पता", "શું", "કોણ", "યાદ", "ખબર", "જણાવો", "naam", "name", "नाम", "નામ"}
 _ROLES = r"(?:user|owner|master|boss|friend|creator|developer|admin|operator)"
 EXPLICIT = [
-    r"\b(?:my name is|my name's|you can call me|call me)\s+(.+)$",
+    r"\b(?:my (?:full )?name is|my (?:full )?name's|you can call me|call me)\s+(.+)$",
     rf"\bi am your (?:new )?{_ROLES}\s+(.+)$",
     r"\bmera naam\s+(.+?)\s+hai\b", r"\bmujhe\s+(.+?)\s+(?:bulao|kaho|bolo)\b",
     r"\bmujhe\s+(.+?)\s+naam se\s+(?:pukaro|bulao|bulana|bulaana)\b", r"\bmane\s+(.+?)\s+kahine\b",
@@ -36,7 +36,10 @@ def _is_word(tok: str) -> bool:
     return 2 <= len(tok) <= 20 and all(ch.isalpha() or unicodedata.category(ch).startswith("M") for ch in tok)
 
 
-def _name(raw: str, require_caps: bool) -> str | None:
+_NICKNAME = re.compile(r"\b(?:you can call me|call me)\s+", re.IGNORECASE)
+
+
+def _name(raw: str, require_caps: bool, keep_case: bool = False) -> str | None:
     out = []
     for tok in re.split(r"\s+", raw.strip().strip(".,!?।")):
         tok = tok.strip(".,!?।")
@@ -49,6 +52,8 @@ def _name(raw: str, require_caps: bool) -> str | None:
             break
     if not out:
         return None
+    if keep_case:  # a nickname is kept exactly as the user wrote it ("Chintan sir")
+        return " ".join(out)
     return " ".join(t.title() if t.isascii() else t for t in out)
 
 
@@ -72,7 +77,7 @@ def extract_name(text: str) -> tuple[str | None, float]:
     for pat in EXPLICIT:
         m = re.search(pat, t, re.IGNORECASE)
         if m:
-            name = _name(m.group(1), require_caps=False)
+            name = _name(m.group(1), require_caps=False, keep_case=bool(_NICKNAME.search(m.group(0))))
             if name:
                 conf = 0.55 if hypothetical else 0.95
                 return name, conf

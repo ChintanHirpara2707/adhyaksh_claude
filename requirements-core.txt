@@ -23,3 +23,6 @@ comtypes==1.5.0; sys_platform == "win32"
 # Background engine (python -m adhyaksh.server): about 12 MB with pydantic; uvicorn about 1 MB.
 fastapi==0.165.0
 uvicorn==0.54.0
+# HTTP client (requested in the fix-audit review; not imported by the code yet): about 0.2 MB, plus httpcore2 about
+# 0.2 MB; anyio and idna are already installed with httpx.
+httpx2==2.16.2

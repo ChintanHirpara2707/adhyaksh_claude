@@ -814,11 +814,101 @@ def match_tab_close(text: str) -> Rule | None:
     return Rule("app_close", {"app": " ".join(words)}) if words else None
 
 
+# An explicit delete word in any of the five language styles. A file is only ever deleted when one is present.
+DELETE_WORD = re.compile(r"\b(?:delete|remove|erase|trash|discard|wipe|get\s+rid\s+of|hata\w*|mita\w*|kadh\w*|kaadh\w*|"
+                         r"bhuns\w*|bhus\w*|bhoons\w*|nikal\w*)\b|हटा|मिटा|डिलीट|निकाल|કાઢ|ડિલીટ|હટાવ|ભૂંસ", re.IGNORECASE)
+
+
+def has_delete_word(text: str) -> bool:
+    return bool(DELETE_WORD.search(text or ""))
+
+
+# A question about a named document ("can you know report.docx", "what does notes.txt say"): read it into the
+# notebook and answer from it. Never a file command.
+_DOC_FILE = r"[\w\-]+\.(?:pdf|docx|txt|md)\b"
+_FILE_QUESTION = re.compile(
+    rf"^(?:please\s+)?(?:can|could|do|did|will|would)\s+you\s+(?:know|understand)\b(?:\s+(?:about|of))?.*?{_DOC_FILE}|"
+    rf"^(?:please\s+)?(?:do|did)\s+you\s+have\s+(?:any\s+)?(?:idea|knowledge|info\w*)\s+(?:about|of|on)\s+.*?{_DOC_FILE}|"
+    rf"^(?:please\s+)?what\s+(?:does|do|did)\s+(?:the\s+|my\s+|this\s+)?(?:file\s+|document\s+|doc\s+)?{_DOC_FILE}(?:\s+file)?\s+"
+    rf"(?:say|says|contain|tell|mention|cover|talk\s+about)\b|"
+    rf"^(?:please\s+)?(?:tell\s+me|explain)\s+(?:about\s+|what\s+is\s+in\s+)?(?:the\s+|my\s+)?(?:file\s+|document\s+)?{_DOC_FILE}|"
+    rf"^(?:please\s+)?what\s+is\s+(?:the\s+|my\s+)?(?:file\s+)?{_DOC_FILE}(?:\s+file)?\s+about\b|"
+    rf"{_DOC_FILE}(?:\s+file)?\s+(?:ke\s+baare\s+m(?:e|ein)|vishe|के\s+बारे\s+में|વિશે)\s+(?:kya|shu|क्या|શું|kuch|kai)\b",
+    re.IGNORECASE)
+_FILE_ACTION = re.compile(r"\b(?:create|make|new|write|append|add|rename|move|copy|open|launch|run)\b", re.IGNORECASE)
+
+
+# "delete" with no target: ask which file (the answer must then look like a name).
+_BARE_DELETE = re.compile(r"^(?:please\s+)?(?:(?:delete|remove|erase|trash)(?:\s+(?:a|the|my|one))?(?:\s+file)?|"
+                          r"(?:file\s+)?(?:delete|remove)\s+(?:karo|kar\s+do|kari\s+do|kari\s+nakho)|(?:file\s+)?(?:hatao|hata\s+do|mitao|kadhi\s+nakho)|"
+                          r"(?:फाइल\s+)?(?:हटाओ|डिलीट\s+करो|मिटाओ)|(?:ફાઇલ\s+)?(?:કાઢી\s+નાખો|ડિલીટ\s+કરો))[\s.!]*$", re.IGNORECASE)
+
+
+# "create plan.txt with hello", "make plan.txt containing hello", "create a file plan.txt and write hello in it":
+# one file_create that writes the text.
+_CREATE_HEAD = (r"^(?:please\s+)?(?:create|make|new)\s+(?:a\s+|one\s+)?(?:new\s+)?(?:text\s+)?(?:file\s+)?(?:named\s+|called\s+)?"
+                r"(?P<f>[\w\-]+\.[A-Za-z0-9]{1,5})")
+_CREATE_WITH = re.compile(_CREATE_HEAD + r"\s+(?:with|containing|having|saying|that\s+says)\s+(?:the\s+)?(?:(?:text|content|contents|words?)\s+)?"
+                          r":?\s*(?P<c>.+?)[\s.!]*$", re.IGNORECASE)
+_CREATE_AND_WRITE = re.compile(_CREATE_HEAD + r",?\s+and\s+(?:then\s+)?(?:write|put|add|type)\s+(?P<c>.+?)\s+(?:in|into|inside|to)\s+"
+                               r"(?:it|that|this|the\s+file)[\s.!]*$", re.IGNORECASE)
+
+
+def match_create_with_content(text: str) -> Rule | None:
+    t = " ".join(text.split())
+    m = _CREATE_WITH.match(t) or _CREATE_AND_WRITE.match(t)
+    if not m:
+        return None
+    content = m.group("c").strip().strip("\"'“”")
+    return Rule("file_create", {"file": m.group("f"), "content": content}) if content else None
+
+
+# "my car is BMW": a plain personal fact is saved (or updates the stored value). Names go to the profile, and
+# device or system words ("my volume is low", "my laptop is slow") are left to their own commands.
+_FACT_EN = re.compile(r"^my\s+[\w' ]{1,30}?\s+(?:is|are)\s+\S", re.IGNORECASE)
+_NOT_FACT_WORDS = {"name", "naam", "volume", "brightness", "battery", "internet", "mic", "microphone", "speaker", "sound",
+                   "pc", "laptop", "computer", "system", "disk", "ram", "cpu", "memory", "storage", "screen", "clipboard",
+                   "wifi", "wi-fi", "bluetooth", "network", "connection", "reminder", "reminders", "file", "files", "folder",
+                   "downloads", "documents", "desktop", "notebook", "sources", "question", "request", "command"}
+
+
+def match_fact_statement(text: str) -> Rule | None:
+    t = " ".join(text.split()).strip()
+    if "?" in t or len(t.split()) > 12 or _has_file_extension(t) or not _FACT_EN.match(t):
+        return None
+    fact = mem_facts.parse_statement(t)
+    if fact is None or set(fact.attribute.split()) & _NOT_FACT_WORDS:
+        return None
+    return Rule("memory_save", {"fact": t.rstrip(".!")})
+
+
+def match_file_question(text: str) -> Rule | None:
+    t = " ".join(text.split())
+    if has_delete_word(t) or _FILE_ACTION.search(t) or not _FILE_QUESTION.search(t):
+        return None
+    f = re.search(_DOC_FILE, t, re.IGNORECASE)
+    return Rule("file_question", {"file": f.group(0)}) if f else None
+
+
 def understand(text: str) -> Rule | None:
     """Rules on the raw text, then on the cleaned text, then the extended rules on both."""
     mem = match_memory(text)  # on the raw text: multi-line data must keep its line breaks
     if mem:
         return mem
+    fq = match_file_question(text)
+    if fq:
+        return fq
+    if _BARE_DELETE.match(" ".join(text.split())):
+        return Rule("file_delete", {})
+    made = match_create_with_content(text)
+    if made:
+        return made
+    name, conf = identity.extract_name(text)
+    if name and re.search(r"\bmy\s+full\s+name\b", text, re.IGNORECASE):
+        return Rule("set_identity", {"name": name, "conf": conf})
+    fact = match_fact_statement(text)
+    if fact:
+        return fact
     cw = match_cowork(text)
     if cw:
         return cw
@@ -1420,7 +1510,7 @@ def split_steps(text: str) -> list[tuple[str, "Rule"]] | None:
     """Split a request into two or more steps when every part is a recognised command. Returns None otherwise.
     A plain 'and' only splits when the next part starts like a new command, so 'tea and coffee' stays whole."""
     t = " ".join(text.split())
-    if len(t) > 300 or "\n" in text:
+    if len(t) > 300 or "\n" in text or match_create_with_content(t):
         return None
     parts = [p for p in _STRONG_SEP.split(t) if p and p.strip(" ,.")]
     pieces: list[str] = []

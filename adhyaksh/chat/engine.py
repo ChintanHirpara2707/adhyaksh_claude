@@ -266,15 +266,31 @@ def _confirm_reply(res: Result, lang: str, ctx: context.Context, retry, intent: 
     return _Reply(text, intent, action=d["action"], confirmation={"token": d["token"], "action": d["action"], "target": d["target"]})
 
 
+def _looks_like_name(text: str, need: str = "file") -> bool:
+    """True when a reply to "Which file name should I use?" looks like a name or path: a known extension, a path, or a
+    short single token (a folder name may be up to three words). A sentence ("what is the capital of india") is not."""
+    t = text.strip().strip("\"'").rstrip("!?")
+    if not t or speech.yes_no(t) is not None or _is_question(t):
+        return False
+    if router.find_file(t) and len(t.split()) <= 4:
+        return True
+    if ("\\" in t or "/" in t) and len(t.split()) <= 3:
+        return True
+    named = router.clean_slot_name(t)  # "call it my list" names the file "my list"
+    words = 3 if need == "folder" or named.casefold() != t.casefold() else 1
+    return len(named.split()) <= words and len(named) <= 60 and bool(re.fullmatch(r"[\w\-. ]+", named))
+
+
 def _need(ctx: context.Context, intent: str, need: str, slots: dict, question: str, lang: str) -> _Reply:
-    ctx.pending_slot = {"intent": intent, "need": need, "slots": slots}
+    ctx.pending_slot = {"intent": intent, "need": need, "slots": slots, "question": question}
     return _Reply(question, intent, action="clarify")
 
 
 def _general_prompt(text: str, convo_id: int) -> str:
     """System prompt, user's name, recent turns and the new question as one prompt."""
     name = identity.get_name()
-    parts = [llm.SYSTEM_PROMPT]
+    parts = [llm.SYSTEM_PROMPT,
+             "When asked what you can do or which features you have, answer from this list only: " + persona.CAPABILITIES]
     if name:
         parts.append(f"The user's name is {name}.")
     turns = [m for m in context.history(convo_id)[:-1] if m["content"]][-8:]
@@ -762,6 +778,8 @@ def _dispatch_inner(intent: str, text: str, slots: dict, ctx: context.Context, c
             return _Reply(_error_reply(res, lang), intent, action="office_create")
         return _Reply(_t("doc_created", lang, name=res.data["path"].replace("\\", "/").split("/")[-1], folder=res.data["folder"]),
                       intent, action="office_create")
+    if intent == "file_question":
+        return _file_question_reply(text, slots, ctx, lang, c)
     if intent in ("file_create", "file_read", "file_update", "file_delete", "file_search"):
         return _file_intent(intent, text, slots, ctx, lang, c)
     if intent in COWORK_INTENTS:
@@ -781,6 +799,49 @@ def _dispatch_inner(intent: str, text: str, slots: dict, ctx: context.Context, c
             return _llm_answer(text, convo_id, lang, "knowledge_question")
         return _Reply(_cannot_do_yet(lang), "out_of_scope")
     return _Reply(_cannot_do_yet(lang), "unknown")
+
+
+# Words that only frame a question about a file ("can you know X.docx file"); what is left is the real question.
+_FILE_Q_FRAME = re.compile(r"\b(?:please|can|could|do|did|will|would|you|know|understand|have|any|idea|knowledge|info\w*|about|of|on|"
+                           r"what|does|is|the|my|this|file|document|doc|say|says|contain|tell|me|mention|cover|talk|explain|in|"
+                           r"ke|baare|mein|me|vishe|kya|shu|kuch|kai)\b|के\s+बारे\s+में|વિશે|क्या|શું|[?.!,]", re.IGNORECASE)
+
+
+def _file_question_reply(text: str, slots: dict, ctx: context.Context, lang: str, c: dict) -> _Reply:
+    """A question about a named document in the work folder: add it to the active notebook (once), then answer from
+    it with citations. Nothing is changed on disk."""
+    from adhyaksh.rag import loader
+    intent = "file_question"
+    name = slots.get("file") or router.find_file(text) or ""
+    found = files.search(name, ctx=c)
+    matches = [m for m in (found.data or {}).get("matches", []) if Path(m).name.casefold() == name.casefold()] if found.ok else []
+    if not matches:
+        return _Reply(f"I could not find a file named {name} in your work folder.", intent, action="file_question")
+    path = matches[0]
+    ctx.last_file = path
+    if sources.active_id() not in {n["id"] for n in sources.list_notebooks()}:
+        sources.create_notebook("General")
+    notebook = sources.active()
+    note = ""
+    source = sources.find_source(name)
+    if source is None or source["filename"].casefold() != name.casefold():
+        res = loader.ingest(path, notebook_id=notebook["id"])
+        if not res.ok:
+            return _Reply(f"I found {name} but could not read it: {res.message}", intent, action="file_question")
+        note = f"Added {name} to the notebook {notebook['name']}.\n\n"
+    ctx.has_sources = True
+    rest = " ".join(_FILE_Q_FRAME.sub(" ", re.sub(re.escape(name), " ", text, flags=re.IGNORECASE)).split())
+    if len(rest) >= 3:
+        res = answerer.answer(f"{rest} ({name})", notebook_id=notebook["id"])
+        if res.data.get("found"):
+            return _Reply(note + res.data["answer"], intent, action="doc_answer", sources=res.data["sources"])
+    res = sources.summarize(name, ctx=c)
+    if not res.ok:
+        return _Reply(note + _error_reply(res, lang), intent, action="file_question")
+    summary = res.data["summaries"][0]
+    cite = [{"n": 1, "file": summary["file"], "location": "whole document", "score": 1.0}]
+    return _Reply(f"{note}{summary['file']} says:\n{summary['summary']} [1]\n\nSources:\n[1] {summary['file']}", intent,
+                  action="doc_answer", sources=cite)
 
 
 def _file_intent(intent: str, text: str, slots: dict, ctx: context.Context, lang: str, c: dict) -> _Reply:
@@ -803,7 +864,9 @@ def _file_intent(intent: str, text: str, slots: dict, ctx: context.Context, lang
     if intent == "file_create":
         if f and "." not in Path(f).name:
             f = f + ".txt"
-        res = files.create(f, router.find_content(text) or "", ctx=c)
+        made = router.match_create_with_content(text)
+        content = slots.get("content") or router.find_content(text) or (made.slots["content"] if made else "")
+        res = files.create(f, content, ctx=c)
         if res.ok:
             ctx.last_file = res.data["path"]
         return _Reply(_t("file_created", lang, path=res.data["path"]) if res.ok else _error_reply(res, lang), intent, action="file_create")
@@ -922,10 +985,19 @@ def _process(text: str, ctx: context.Context, convo_id: int, lang: str, mode: st
     ctx.pending_agent_confirm = None
     ctx.pending_name = None
     ctx.agent_steps = None
+    p = None
     if ctx.pending_slot:
         p, ctx.pending_slot = ctx.pending_slot, None
-        if low in NO or answer is False and len(text.split()) <= 3:
+        if low in NO or low in _DROP_REQUEST or answer is False and len(text.split()) <= 3:
             return _Reply(_t("cancelled", lang), p["intent"])
+        if answer is True and len(text.split()) <= 3:
+            # "yes" is not a name: ask the same question again.
+            ctx.pending_slot = p
+            return _Reply(p.get("question") or "Please give the name, or say cancel.", p["intent"], action="clarify")
+        if p["need"] in ("file", "folder") and not _looks_like_name(text, p["need"]):
+            # A full sentence is a new request, never the missing name: drop the question and handle it normally.
+            p = None
+    if ctx.pending_slot is None and p is not None:
         slots = dict(p["slots"])
         if p["need"] == "file":
             slots["file"] = router.find_file(text) or router.clean_slot_name(text)
@@ -947,6 +1019,10 @@ def _process(text: str, ctx: context.Context, convo_id: int, lang: str, mode: st
         else:
             slots["content"] = text.strip()
         return _dispatch(p["intent"], text, slots, ctx, convo_id, lang, mode=mode)
+    if answer is not None and len(text.split()) <= 2 and router.understand(text) is None:
+        # A bare "yes" or "no" with no question open: say so instead of guessing a command for it.
+        return _Reply("There is nothing waiting for a yes or no right now. What would you like me to do?", "no_pending",
+                      action="no_pending")
     negated = frames.negated_command(text)
     if negated is not None:
         # "don't open notepad", "chrome band mat karo": never executed, on any path (rules, classifier or model).
@@ -956,6 +1032,10 @@ def _process(text: str, ctx: context.Context, convo_id: int, lang: str, mode: st
         # streamed model reply, after the user's own memory and documents had their chance to answer it.
         hit = _context_answer(text, ctx, lang)
         return hit if hit is not None else _llm_answer(text, convo_id, lang, "knowledge_question")
+    fq = router.match_file_question(text)
+    if fq is not None:
+        # A question about a named document is answered from it, on every path; it is never a file command.
+        return _dispatch(fq.intent, text, fq.slots, ctx, convo_id, lang, mode=mode)
     if agent_native.available():
         fast = frames.command(text) if config.get("routing") == "local_first" else None
         if fast is not None:
@@ -986,6 +1066,9 @@ def _process(text: str, ctx: context.Context, convo_id: int, lang: str, mode: st
     if intent == "unknown" and conf == 0.0 and not registry.available():
         return _Reply("No trained model is active. Run: python -m adhyaksh.nlu.train --all", "unknown", 0.0)
     threshold = config.get_float("confidence_threshold")
+    if intent == "file_delete" and not router.has_delete_word(text):
+        # Deleting needs an explicit delete word; a guess from the classifier is never enough.
+        conf = 0.0
     if _general_override(text, intent):
         # Unsupported by the text: answer as a general question instead of running a tool intent.
         r = _dispatch("knowledge_question", text, {}, ctx, convo_id, lang, mode=mode)

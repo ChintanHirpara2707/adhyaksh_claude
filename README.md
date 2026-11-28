@@ -141,9 +141,14 @@ python tests/eval/run_eval.py
 python tests/eval/run_real_eval.py --label "my run"
 ```
 
+```bash
+python tests/eval/run_nlu_eval.py
+```
+
 The first command runs the unit tests (no network or API key needed). The second is the 399-case regression suite,
-and the third is the 238 held-out real commands (results in `docs/REAL_EVAL.md`). GitHub Actions
-(`.github/workflows/ci.yml`) runs all three on Windows with Python 3.11 and 3.12.
+the third is the 238 held-out real commands (results in `docs/REAL_EVAL.md`), and the fourth checks that commands
+in all five language styles keep their action, polarity and negation (it must stay at 100 percent). GitHub Actions
+(`.github/workflows/ci.yml`) runs all four on Windows with Python 3.11 and 3.12.
 
 ## Health
 

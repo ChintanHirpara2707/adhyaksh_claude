@@ -40,6 +40,7 @@ Branch history: P0 to P7 done and merged to main (agent with native tool calling
 Untested on the Windows target: agent with a real model, local speech recognition, wake word, PDF loading, process end, reminders, PyInstaller build, CI. Hand-test list: docs/UPGRADE_LOG.md.
 Branch jarvis-upgrade (not merged): Phases 1 (universal brain and NLU), 2 (structured memory, verification and recovery, OS and web tools, persona) and 3 (background engine, native voice, desktop HUD) done; see docs/JARVIS_PLAN.md Status and docs/UPGRADE_LOG.md (hand-test list). Tests are offline by construction (tests/conftest.py).
 Branch phase4 merged into main (2026-11-21, not pushed): product UI 4a to 4f done, plus fixes from real use (notebook fallback, Store apps, tab close, one Reply with voice switch) (streaming, Voice page, composer, conversations sidebar, message actions, light and dark theme for native widgets from ui/theme.py TOKENS); screenshots with `python tests/screens/capture.py <label>` (installed Edge, no Playwright); hand checks in docs/UPGRADE_LOG.md.
-Evals: regression 398/399, real 237/238, NLU eval (tests/eval/run_nlu_eval.py) must stay at 100% polarity and negation.
+Branch fix-audit (2026-11-28, not merged): file questions answer from the notebook and never delete, slot answers must look like a name, create writes given text, facts update, full names and nicknames, capabilities in the model prompt.
+Evals (measured 2026-11-28 on fix-audit): regression 398/399, real 237/238, NLU 38/38 polarity, 51/51 slots, 29/29 negation (must stay at 100% polarity and negation); full suite 1201 passed, 2 skipped.
 
 Details (read only when needed): docs/PROJECT_NOTES.md, FILES.md, CONFIG.md, DATABASE.md, TESTS.md, ROADMAP.md, UPGRADE_LOG.md, JARVIS_PLAN.md.

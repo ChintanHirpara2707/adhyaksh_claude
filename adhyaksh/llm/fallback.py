@@ -70,6 +70,10 @@ def no_model_message(question: str) -> str:
         what = "the offline model did not answer"
     else:
         what = "no language model is reachable (the offline model is not running and no cloud provider can be used)"
+    if ollama.too_big():
+        return (f"I cannot answer that right now: {what}. The offline model in Settings ({ollama.model_name()}, "
+                f"{ollama.download_size()}) is larger than 1.5 GB: set it to {ollama.DEFAULT_MODEL} in Settings, then "
+                f"click '{SETUP_HINT}'. Meanwhile you can search the web: {link}")
     return (f"I cannot answer that right now: {what}. Click '{SETUP_HINT}' below (or in Settings) to install the free "
             f"offline model ({ollama.download_size()}), then ask again. Meanwhile you can search the web: {link}")
 

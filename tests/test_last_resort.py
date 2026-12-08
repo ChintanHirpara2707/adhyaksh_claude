@@ -114,3 +114,9 @@ def test_old_answers_are_not_instant(monkeypatch):
     monkeypatch.setattr(cache.time, "time", lambda: real() + cache.RECENT_TTL + 1)
     assert cache.get_answer("why is grass green") is None  # older than 10 minutes: asked again
     assert cache.get_answer("why is grass green", max_age=cache.KEEP_TTL) == "Chlorophyll."  # still a last resort
+
+
+def test_a_too_big_offline_model_is_named_in_the_message():
+    config.set_value("ollama_model", "llama3.2:3b")
+    text = fallback.no_model_message("hi")
+    assert "llama3.2:1b" in text and "1.5 GB" in text and fallback.SETUP_HINT in text

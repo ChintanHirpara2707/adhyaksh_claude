@@ -402,7 +402,10 @@ def chat(messages: list[dict], tools: list[dict] | None = None, timeout: float =
         return _no_model()
     res = _no_model()
     for provider in chain:
+        _announce(provider)
         res = provider.chat(messages, tools, timeout=timeout, max_tokens=max_tokens)
+        if res.ok:
+            _mark_answered(provider)
         if res.ok or not _falls_through(res):
             return res
         logging_setup.event("llm_fallthrough", provider=provider.name, call="chat")
@@ -423,20 +426,91 @@ def iter_sse(response):
 
 
 NO_ANSWER = "No language model answered (none could be reached)."
+FIRST_TOKEN_TIMEOUT = 6.0  # no first word within 6 s: say so and try the next provider of the chain
+LOCAL_TIMEOUT = 120.0  # a local model may need time to load into memory the first time
+
+
+def _announce(provider: Provider) -> None:
+    """Tell the thinking indicator who is being asked (or that the offline model is loading)."""
+    from adhyaksh import progress
+    if provider.name == "ollama":
+        from adhyaksh.llm import ollama
+        if not ollama.is_loaded():
+            progress.stage(progress.LOADING)
+            return
+    progress.asking(label(provider.name))
+
+
+def _mark_answered(provider: Provider) -> None:
+    if provider.name == "ollama":
+        from adhyaksh.llm import ollama
+        ollama.mark_loaded()
 
 
 def _chain_stream(chain: list[Provider], prompt: str, timeout: float, max_tokens: int, use_cache: bool, fallback):
-    """Pieces from the first provider that starts answering. A provider that fails before its first piece hands
-    over to the next one silently; one that breaks midway keeps its text and adds a short note. When every provider
-    fails, the text of fallback() (the offline last-resort answer) is yielded, never an empty reply."""
-    for provider in chain:
-        got = False
-        for piece in provider.stream(prompt, timeout=timeout, max_tokens=max_tokens, use_cache=use_cache,
-                                     whole_on_failure=False):
-            got = True
-            yield piece
-        if got:
-            return
+    """Pieces from the first provider that starts answering. Each provider streams in its own thread: when its first
+    piece has not arrived within FIRST_TOKEN_TIMEOUT seconds and another provider follows, a note is shown and the
+    next one is asked (the slow one is abandoned). The last provider is waited for (a local model may be loading).
+    A provider that fails before its first piece hands over silently; one that breaks midway keeps its text and
+    adds a short note. When every provider fails, fallback() (the offline last-resort answer) is yielded."""
+    import queue
+    import threading
+    import time as _time
+
+    from adhyaksh import progress
+    for i, provider in enumerate(chain):
+        last = i == len(chain) - 1
+        _announce(provider)
+        q: queue.Queue = queue.Queue()
+        stop = threading.Event()
+        limit = LOCAL_TIMEOUT if provider_is_local(provider.name) else max(timeout, FIRST_TOKEN_TIMEOUT)
+
+        def produce(p=provider, q=q, stop=stop, limit=limit):
+            try:
+                for piece in p.stream(prompt, timeout=limit, max_tokens=max_tokens, use_cache=use_cache,
+                                      whole_on_failure=False):
+                    if stop.is_set():
+                        return
+                    q.put(("piece", piece))
+            except Exception as exc:  # never let a provider error escape the thread
+                logging_setup.event("llm_stream_failed", logging.WARNING, provider=p.name, reason=type(exc).__name__)
+            finally:
+                q.put(("end", None))
+
+        ctx = contextvars.copy_context()
+        threading.Thread(target=ctx.run, args=(produce,), name=f"adhyaksh-llm-{provider.name}", daemon=True).start()
+        got, waited_note = False, False
+        started = _time.monotonic()
+        try:
+            while True:
+                wait = limit if got else FIRST_TOKEN_TIMEOUT
+                try:
+                    kind, piece = q.get(timeout=wait)
+                except queue.Empty:
+                    if got:  # stalled midway: keep what was written
+                        yield CUT_OFF_NOTE
+                        return
+                    if not last:
+                        progress.note(f"{label(provider.name).capitalize()} has not started answering after "
+                                      f"{int(FIRST_TOKEN_TIMEOUT)} s; asking {label(chain[i + 1].name)} instead.")
+                        break
+                    if _time.monotonic() - started >= limit:
+                        break
+                    if not waited_note:
+                        waited_note = True
+                        progress.note(progress.explain(progress.LOADING if provider.name == "ollama" else progress.ASKING))
+                    continue
+                if kind == "end":
+                    if got:
+                        return
+                    break
+                if not got:
+                    got = True
+                    _mark_answered(provider)
+                    progress.stage(progress.WRITING)
+                yield piece
+        finally:
+            stop.set()  # the consumer stopped (cancel) or the provider was abandoned: the thread stops at its next piece
         logging_setup.event("llm_fallthrough", provider=provider.name, call="stream")
         forget_reachability()
     yield (fallback() if fallback is not None else "") or NO_ANSWER
@@ -460,8 +534,10 @@ def ask(prompt: str, timeout: float = 8.0, max_tokens: int = MAX_TOKENS) -> Resu
         return _no_model()
     res = _no_model()
     for provider in chain:
+        _announce(provider)
         res = provider.complete(prompt, timeout=timeout, max_tokens=max_tokens)
         if res.ok:
+            _mark_answered(provider)
             return res
         logging_setup.event("llm_fallthrough", provider=provider.name, call="complete")
         forget_reachability()

@@ -54,7 +54,16 @@ def is_small(name: str | None = None) -> bool:
     return gb is not None and gb <= MAX_MODEL_GB
 
 
-_WARM = {"started": False}
+_WARM = {"started": False, "loaded": False}
+
+
+def is_loaded() -> bool:
+    """True once the offline model answered in this process (it then stays in memory for KEEP_ALIVE)."""
+    return bool(_WARM.get("loaded"))
+
+
+def mark_loaded() -> None:
+    _WARM["loaded"] = True
 
 
 def warm_up(force: bool = False) -> bool:
@@ -71,6 +80,7 @@ def warm_up(force: bool = False) -> bool:
     try:
         net.post(URL, timeout=120.0, attempts=1, json={"model": model_name(), "prompt": "hi", "stream": False,
                                                       "keep_alive": KEEP_ALIVE, "options": {"num_predict": 1, "num_ctx": NUM_CTX}})
+        mark_loaded()
         return True
     except Exception:
         return False

@@ -42,11 +42,13 @@ st.subheader("Language model and cloud use")
 st.caption(f"Document retrieval method: {'Gemini embeddings' if svc.retriever_embedding_mode() == 'gemini' else 'TF-IDF (offline)'}. "
            "Nothing leaves this computer unless you grant consent below and add a key.")
 with st.form("llm"):
-    _providers = ["", "groq", "gemini", "ollama", "openai_compat"]
-    provider = st.selectbox("Provider", _providers, index=_providers.index(svc.get("llm_provider")),
-                            format_func=lambda x: {"": "None (offline mode)", "ollama": "Ollama (local, free, no key)",
+    _providers = ["auto", "groq", "gemini", "ollama", "openai_compat"]
+    _current = svc.get("llm_provider") or "auto"
+    provider = st.selectbox("Provider", _providers, index=_providers.index(_current) if _current in _providers else 0,
+                            format_func=lambda x: {"auto": "Automatic (best available: cloud with a key and consent, else the offline model)",
+                                                   "ollama": "Ollama (local, free, no key)",
                                                    "openai_compat": "OpenAI-compatible server (LM Studio, llama.cpp, vLLM, OpenRouter)"}.get(x, x))
-    existing = svc.llm_api_key(provider) if provider else ""
+    existing = svc.llm_api_key(provider) if provider in svc.PROVIDERS else ""
     key = st.text_input("API key", type="password", placeholder=svc.llm_mask(existing) if existing else "Not set")
     groq_model = st.text_input("Groq model", value=svc.get("groq_model"))
     gemini_model = st.text_input("Gemini model", value=svc.get("gemini_model"))

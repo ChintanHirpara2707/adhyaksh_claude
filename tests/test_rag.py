@@ -86,11 +86,15 @@ def test_indexing_speed_for_large_document():
     print("indexed", r.data["chunks"], "chunks in", round(time.perf_counter() - t, 2), "s")
 
 
-def test_llm_requires_consent_and_key():
+def test_llm_requires_consent_and_key(monkeypatch):
     fresh_env()
     for var in ("GROQ_API_KEY", "GEMINI_API_KEY"):
         os.environ.pop(var, None)
-    assert llm.ask("hi").error_code == E_BLOCKED
+    assert llm.ask("hi").error_code == E_NO_API_KEY  # "auto" with nothing reachable: no model, not "cloud is off"
+    config.set_value("llm_provider", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key-not-real-0123456789")
+    assert llm.ask("hi").error_code == E_BLOCKED  # a chosen cloud provider with a key still needs consent
+    monkeypatch.delenv("GROQ_API_KEY")
     config.set_value("cloud_consent", "true")
     assert llm.ask("hi").error_code == E_NO_API_KEY
     assert llm.mask("abcd1234wxyz") == "********wxyz" and llm.get_provider() is None

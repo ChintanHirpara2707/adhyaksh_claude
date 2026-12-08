@@ -21,12 +21,12 @@ def status() -> list[str]:
     from adhyaksh.nlu import registry
 
     lines = []
-    provider = config.get("llm_provider")
     consent = config.get_bool("cloud_consent")
-    if provider and llm.provider_is_local(provider):
-        lines.append(f"Language model: {provider} (on this PC)")
-    elif provider and consent and llm.get_provider() is not None:
-        lines.append(f"Language model: {provider} (cloud)")
+    names = llm.chain_names()  # the provider a question goes to first (cached reachability checks)
+    if names and llm.provider_is_local(names[0]):
+        lines.append(f"Language model: {names[0]} (on this PC)")
+    elif names:
+        lines.append(f"Language model: {names[0]} (cloud)")
     else:
         lines.append("Language model: off (rules and local models)")
     lines.append("Cloud use: allowed" if consent else "Private mode: nothing leaves this PC")

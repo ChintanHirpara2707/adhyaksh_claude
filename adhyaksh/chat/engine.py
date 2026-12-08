@@ -302,13 +302,13 @@ def _general_prompt(text: str, convo_id: int) -> str:
 
 
 def _llm_answer(text: str, convo_id: int, lang: str, intent: str) -> _Reply:
-    """General question answering: local or consented cloud model, then a Wikipedia lookup, then a search link."""
-    if not llm.is_local() and not config.get_bool("cloud_consent"):
-        return _Reply(_t("llm_blocked", lang, link=llm.search_link(text)), intent)
-    if llm.get_provider() is None:
+    """General question answering: the provider chain (a running local model, or a consented cloud one), then the
+    offline answers when no provider can be used or every one of them failed."""
+    if not llm.available():
         return _wiki_or_link(text, lang, intent)
     if _STREAM.get():
-        streamed = llm.stream_ask(_general_prompt(text, convo_id), timeout=llm.ANSWER_TIMEOUT, max_tokens=llm.ANSWER_TOKENS)
+        streamed = llm.stream_ask(_general_prompt(text, convo_id), timeout=llm.ANSWER_TIMEOUT, max_tokens=llm.ANSWER_TOKENS,
+                                  fallback=lambda: _wiki_or_link(text, lang, intent).text)
         if streamed.ok:
             r = _Reply("", intent, action="llm")
             r.stream = streamed.data
@@ -317,9 +317,7 @@ def _llm_answer(text: str, convo_id: int, lang: str, intent: str) -> _Reply:
     if res.ok:
         # A plain chat model has no tools: it must not claim to have done anything.
         return _Reply(agent_native.guard_claims(res.data, []), intent, action="llm")
-    if res.error_code == E_NO_API_KEY:
-        return _wiki_or_link(text, lang, intent)
-    return _Reply(_t("error", lang, reason=res.message.rstrip(".")) + " " + llm.search_link(text), intent)
+    return _wiki_or_link(text, lang, intent)  # every provider failed: never a dead end
 
 
 def _wiki_or_link(text: str, lang: str, intent: str) -> _Reply:

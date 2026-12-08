@@ -95,7 +95,7 @@ DEFAULTS: dict[str, str] = {
     "tts_voice": "",  # preferred browser voice name; empty = best available for the language
     "voice_barge_in": "true",  # stop speaking when the user starts talking
     "wake_words": "adhyaksh, adhyaksha, adyaksh, hey assistant",  # extra wake words, comma separated
-    "llm_provider": "",
+    "llm_provider": "auto",  # auto: keyed cloud providers (with consent, when online), then Ollama, then offline answers
     "allowed_folders": json.dumps([str(default_workspace())]),
     "default_work_folder": str(default_workspace()),
     "app_allowlist": json.dumps(default_app_allowlist()),
@@ -142,7 +142,7 @@ RULES: dict[str, tuple] = {
     "stt_engine": ("choice", {"browser", "local"}),
     "stt_model": ("choice", {"tiny", "base", "small"}),
     "tts_rate": ("float", 0.6, 1.6),
-    "llm_provider": ("choice", {"", "groq", "gemini", "ollama", "openai_compat"}),
+    "llm_provider": ("choice", {"", "auto", "groq", "gemini", "ollama", "openai_compat"}),
     "llm_tool_mode": ("choice", {"auto", "native", "json"}),
     "routing": ("choice", {"local_first", "llm_first"}),
     "llm_json_only_models": ("json", list),

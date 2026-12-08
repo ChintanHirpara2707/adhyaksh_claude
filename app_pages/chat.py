@@ -4,6 +4,7 @@ import streamlit as st
 
 from adhyaksh.services import chat as svc
 from adhyaksh.ui import components as ui
+from adhyaksh.ui import thinking
 
 ui.chat_width()
 
@@ -289,8 +290,11 @@ if prompt or suggested:
     text = suggested or (getattr(prompt, "text", None) if not isinstance(prompt, str) else prompt) or ""
     _audio = None if suggested or isinstance(prompt, str) else getattr(prompt, "audio", None)
     if _audio is not None and not text:
-        with st.spinner("Transcribing on this laptop"):
-            _tr = svc.stt_transcribe(_audio.getvalue(), svc.get("voice_lang"))
+        with live, st.chat_message("assistant"):
+            _box = st.empty()
+            _tr = thinking.run(lambda: svc.stt_transcribe(_audio.getvalue(), svc.get("voice_lang")), _box,
+                               label="Transcribing on this laptop")
+            _box.empty()
         if _tr.ok:
             text = svc.speech_clean_transcript(_tr.data["text"])
         else:
@@ -304,12 +308,18 @@ if prompt or suggested:
         if text:
             with st.chat_message("user"):
                 message_text("user", text, "live")
-        with st.spinner("Working"):
-            cid = svc.ensure_chat()  # a new chat's row is created with its first message
-            result = svc.engine_handle_message(text, cid, mode=mode, attachments=files, stream=not files)
-        if result.ok and result.data.get("stream") is not None:
-            with st.chat_message("assistant"):
-                st.write_stream(result.data["stream"])  # the model's answer, word by word as it is written; saved at the end
+        cid = svc.ensure_chat()  # a new chat's row is created with its first message
+        with st.chat_message("assistant"):
+            # An assistant bubble at once: "Thinking... N s" with the stage, while the turn runs in a background thread.
+            _turn = thinking.Turn()
+            _box = st.empty()
+            result = thinking.run(lambda: svc.engine_handle_message(text, cid, mode=mode, attachments=files,
+                                                                   stream=not files), _box, turn=_turn)
+            if result.ok and result.data.get("stream") is not None:
+                thinking.stop_button(_turn, key="stop_answer")
+                thinking.stream(result.data["stream"], _box, turn=_turn)  # word by word; saved when it ends
+            elif not result.ok:
+                _box.markdown(result.message or "Something went wrong. Try again, or open Health to see what is not working.")
     apply_ui_hints(result)
     if result.data and result.data.get("suggest_mode") == "cowork":
         st.session_state["suggest_switch"] = True
@@ -321,13 +331,17 @@ if _act:  # Regenerate or Edit and send, chosen on a message above
         if _act[0] == "edit":
             with st.chat_message("user"):
                 message_text("user", _act[2], "edited")
-        with st.spinner("Working"):
-            result = (svc.regenerate(cid, mode) if _act[0] == "regenerate"
-                      else svc.edit_and_resend(cid, _act[1], _act[2], mode))
-        if result.ok and result.data.get("stream") is not None:
-            with st.chat_message("assistant"):
-                st.write_stream(result.data["stream"])
-        elif not result.ok and result.error_code in ("E_BLOCKED", "E_BAD_ARGUMENTS"):
+        with st.chat_message("assistant"):
+            _turn = thinking.Turn()
+            _box = st.empty()
+            result = thinking.run(lambda: (svc.regenerate(cid, mode) if _act[0] == "regenerate"
+                                           else svc.edit_and_resend(cid, _act[1], _act[2], mode)), _box, turn=_turn)
+            if result.ok and result.data.get("stream") is not None:
+                thinking.stop_button(_turn, key="stop_regen")
+                thinking.stream(result.data["stream"], _box, turn=_turn)
+            else:
+                _box.empty()
+        if not result.ok and result.error_code in ("E_BLOCKED", "E_BAD_ARGUMENTS"):
             st.session_state["action_note"] = result.message
     if result.ok:
         apply_ui_hints(result)

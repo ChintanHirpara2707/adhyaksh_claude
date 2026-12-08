@@ -60,9 +60,29 @@ def model_present(size: str | None = None) -> bool:
     return _present_root(size) is not None
 
 
+def ready() -> bool:
+    """The faster-whisper package and the chosen model are on this computer."""
+    return installed() and model_present()
+
+
+def engine() -> tuple[str, str]:
+    """("local" or "browser", note). The browser's speech recognition needs the internet in Chrome, so when the PC
+    is offline speech switches to the local model by itself; the note says so, or says what to install."""
+    if config.get("stt_engine") == "local" and ready():
+        return "local", ""
+    from adhyaksh.llm import base
+    if base.online():
+        return "browser", ""
+    if ready():
+        return "local", "Offline: speech is recognised on this laptop (faster-whisper)."
+    need = ("pip install faster-whisper, then " if not installed() else "") + "python -m adhyaksh.prefetch --whisper"
+    return "browser", ("Offline: the browser's speech recognition may not work without the internet, and the local "
+                       f"speech model is not installed. While online, run: {need}")
+
+
 def available() -> bool:
-    """True when local transcription can run now."""
-    return config.get("stt_engine") == "local" and installed() and model_present()
+    """True when local transcription is used now (chosen in Settings, or automatically while offline)."""
+    return engine()[0] == "local"
 
 
 def _load(local_only: bool = True):

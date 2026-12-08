@@ -15,6 +15,9 @@ if svc.identity_get_name() is None:
 cid = svc.current_chat()  # the chat open in this server run, shared with Chat; None until the first message
 mode = st.session_state.get("mode", "cowork")
 native = bool(svc.engine_voice().get("running"))
+_stt_note = svc.stt_engine()[1]  # offline: local speech recognition is used, or what to install for it
+if _stt_note:
+    st.caption(_stt_note)
 
 
 @st.fragment(run_every=1)

@@ -263,13 +263,11 @@ _OLLAMA = {"at": 0.0, "value": False, "models": ()}
 def _probe_online() -> bool:
     """One TCP connection to a public DNS server (no data is sent). False on any error."""
     import socket
-    for host in ("1.1.1.1", "8.8.8.8"):
-        try:
-            socket.create_connection((host, 53), timeout=ONLINE_TIMEOUT).close()
-            return True
-        except OSError:
-            continue
-    return False
+    try:  # one host, one ONLINE_TIMEOUT: an offline page never waits longer than that
+        socket.create_connection(("1.1.1.1", 53), timeout=ONLINE_TIMEOUT).close()
+        return True
+    except OSError:
+        return False
 
 
 def online(refresh: bool = False) -> bool:

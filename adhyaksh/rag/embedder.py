@@ -21,9 +21,23 @@ def model_name() -> str:
 
 
 def cache_dir():
-    d = config.models_dir() / "embeddings"
+    """Where a download is written (config.weights_dir(), never inside the project folder)."""
+    d = config.weights_dir() / "embeddings"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def _present_root():
+    """The folder (of config.weights_dirs()) that holds the model files, or None."""
+    key = model_name().split("/")[-1].lower()
+    for base in config.weights_dirs():
+        root = base / "embeddings"
+        if not root.is_dir():
+            continue
+        for p in root.glob("models--*"):
+            if key in p.name.lower() and any(f.suffix == ".onnx" for f in p.rglob("*.onnx")):
+                return root
+    return None
 
 
 def installed() -> bool:
@@ -35,12 +49,8 @@ def installed() -> bool:
 
 
 def model_present() -> bool:
-    """True when the model files are on disk (any non-empty model folder in the cache)."""
-    key = model_name().split("/")[-1].lower()
-    for p in cache_dir().glob("models--*"):
-        if key in p.name.lower() and any(f.suffix == ".onnx" for f in p.rglob("*.onnx")):
-            return True
-    return False
+    """True when the model files are on disk (any non-empty model folder in a models folder)."""
+    return _present_root() is not None
 
 
 def available() -> bool:
@@ -51,7 +61,8 @@ def _load(local_only: bool = True):
     with _LOCK:
         if _MODEL["obj"] is None or _MODEL["name"] != model_name():
             from fastembed import TextEmbedding
-            _MODEL["obj"] = TextEmbedding(model_name(), cache_dir=str(cache_dir()), local_files_only=local_only)
+            root = (_present_root() or cache_dir()) if local_only else cache_dir()
+            _MODEL["obj"] = TextEmbedding(model_name(), cache_dir=str(root), local_files_only=local_only)
             _MODEL["name"] = model_name()
         return _MODEL["obj"]
 

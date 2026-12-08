@@ -29,59 +29,56 @@ DETECTION_MODELS = {
 CLASSIFIER_MODEL = "yolov8n-cls.pt"
 
 
+class ModelMissing(RuntimeError):
+    """A model file is not on this computer. Models are never downloaded while the app is in use."""
+
+
 def _model_dir() -> Path:
-    return config.models_dir()
+    """Where prefetched weights are written (config.weights_dir(), never inside the project folder)."""
+    return config.weights_dir()
 
 
 def _model_path(name: str) -> Path:
-    d = _model_dir()
-    d.mkdir(parents=True, exist_ok=True)
-    return d / name
+    """The weights file in the first models folder that has it, else where a download would put it."""
+    for d in config.weights_dirs():
+        if (d / name).is_file():
+            return d / name
+    return _model_dir() / name
+
+
+def present(name: str) -> bool:
+    return any((d / name).is_file() for d in config.weights_dirs())
+
+
+def missing_message(name: str) -> str:
+    return (f"The vision model {name} is not on this computer. While online, run: "
+            f"python -m adhyaksh.prefetch --yolo")
 
 
 def _load_detection(choice: str):
-    """Load (and cache) the detection model for the given choice."""
+    """Load (and cache) the detection model for the choice; if its file is missing, the first detection model that is
+    present (smallest first). Never downloads: a missing file raises ModelMissing with one clear line."""
     if choice not in _MODELS:
         from ultralytics import YOLO
 
-        name = DETECTION_MODELS.get(choice, DETECTION_MODELS["balanced"])
-        path = str(_model_path(name))
-        last_exc: Exception | None = None
-        try:
-            _MODELS[choice] = YOLO(path)
-        except Exception as exc:  # download may fail
-            last_exc = exc
-            p = _model_path(name)
-            if p.exists():  # fall back to weights already on disk
-                try:
-                    _MODELS[choice] = YOLO(str(p))
-                except Exception as exc2:
-                    last_exc = exc2
-        if last_exc is not None and choice not in _MODELS:
-            raise last_exc
+        wanted = DETECTION_MODELS.get(choice, DETECTION_MODELS["balanced"])
+        order = [wanted] + [n for n in ("yolov8n.pt", "yolov8s.pt", "yolov8m.pt") if n != wanted]
+        name = next((n for n in order if present(n)), None)
+        if name is None:
+            raise ModelMissing(missing_message(wanted))
+        _MODELS[choice] = YOLO(str(_model_path(name)))
     return _MODELS[choice]
 
 
 def _load_classifier():
-    """Load (and cache) the YOLOv8 classification fallback model."""
+    """Load (and cache) the YOLOv8 classification fallback model. Never downloads."""
     global _CLASSIFIER
     if _CLASSIFIER is None:
         from ultralytics import YOLO
 
-        path = str(_model_path(CLASSIFIER_MODEL))
-        last_exc: Exception | None = None
-        try:
-            _CLASSIFIER = YOLO(path)
-        except Exception as exc:
-            last_exc = exc
-            p = _model_path(CLASSIFIER_MODEL)
-            if p.exists():
-                try:
-                    _CLASSIFIER = YOLO(str(p))
-                except Exception as exc2:
-                    last_exc = exc2
-        if last_exc is not None and _CLASSIFIER is None:
-            raise last_exc
+        if not present(CLASSIFIER_MODEL):
+            raise ModelMissing(missing_message(CLASSIFIER_MODEL))
+        _CLASSIFIER = YOLO(str(_model_path(CLASSIFIER_MODEL)))
     return _CLASSIFIER
 
 
@@ -114,8 +111,10 @@ def detect(image_bytes: bytes, conf: float = 0.4, imgsz: int = 640,
         model = _load_detection(model_choice)
     except ImportError:
         return [{"error": "Object detection needs the ultralytics package. Install it with: pip install ultralytics"}]
-    except Exception as exc:  # download or load failure
-        return [{"error": f"Model load failed: {exc}. Check your internet connection or place the weights file in models/."}]
+    except ModelMissing as exc:
+        return [{"error": str(exc)}]
+    except Exception as exc:  # broken weights file
+        return [{"error": f"The vision model could not be loaded ({type(exc).__name__})."}]
     try:
         img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
     except Exception:
@@ -167,8 +166,10 @@ def classify(image_bytes: bytes, imgsz: int = 640) -> list[dict] | str:
         model = _load_classifier()
     except ImportError:
         return "Object detection needs the ultralytics package. Install it with: pip install ultralytics"
+    except ModelMissing as exc:
+        return str(exc)
     except Exception as exc:
-        return f"Classifier load failed: {exc}. Check your internet connection or place the weights file in models/."
+        return f"The vision model could not be loaded ({type(exc).__name__})."
     try:
         img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
     except Exception:
@@ -275,8 +276,10 @@ def detect_tiled(image_bytes: bytes, conf: float = 0.25, imgsz: int = 640, model
         model = _load_detection(model_choice)
     except ImportError:
         return [{"error": "Object detection needs the ultralytics package. Install it with: pip install ultralytics"}]
+    except ModelMissing as exc:
+        return [{"error": str(exc)}]
     except Exception as exc:
-        return [{"error": f"Model load failed: {exc}. Check your internet connection or place the weights file in models/."}]
+        return [{"error": f"The vision model could not be loaded ({type(exc).__name__})."}]
     dets: list[dict] = []
     try:
         dets += _to_dets(model.predict(img, conf=conf, imgsz=imgsz, verbose=False))
@@ -305,7 +308,9 @@ def _load_world():
         from ultralytics import YOLOWorld
 
         path = _model_path(WORLD_MODEL)
-        _WORLD["m"] = YOLOWorld(str(path) if path.exists() else WORLD_MODEL)
+        if not path.exists():  # optional model: never downloaded while the app is in use
+            raise ModelMissing(f"Open-vocabulary detection is optional and {WORLD_MODEL} is not on this computer.")
+        _WORLD["m"] = YOLOWorld(str(path))
         _WORLD["classes"] = None
     return _WORLD["m"]
 
@@ -335,9 +340,10 @@ def detect_open_vocab(image_bytes: bytes, classes: list[str], conf: float = 0.2,
         model = _load_world()
     except ImportError:
         return [{"error": "Open-vocabulary detection needs a recent ultralytics package (pip install -U ultralytics)."}]
+    except ModelMissing as exc:
+        return [{"error": str(exc)}]
     except Exception as exc:
-        return [{"error": f"YOLO-World could not be loaded: {exc}. It needs an internet connection the first time "
-                          f"to download {WORLD_MODEL} and the CLIP text encoder."}]
+        return [{"error": f"YOLO-World could not be loaded ({type(exc).__name__})."}]
     try:
         if _WORLD.get("classes") != classes:
             model.set_classes(classes)

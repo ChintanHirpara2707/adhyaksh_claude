@@ -37,7 +37,28 @@ def backups_dir() -> Path:
 
 
 def models_dir() -> Path:
+    """The app's own trained intent models (small joblib files written by training)."""
     return _ensure(Path(os.environ.get("ADHYAKSH_MODELS_DIR") or ROOT / "models"))
+
+
+def _user_models_dir() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share")
+    return Path(base) / "ADHYAKSH" / "models"
+
+
+def weights_dir() -> Path:
+    """Where downloaded model files (YOLO, whisper, embeddings) are written: ADHYAKSH_MODELS_DIR if set, else a folder
+    in the user profile (%LOCALAPPDATA%\\ADHYAKSH\\models). Never inside the project folder."""
+    env = os.environ.get("ADHYAKSH_MODELS_DIR")
+    return _ensure(Path(env) if env else _user_models_dir())
+
+
+def weights_dirs() -> list[Path]:
+    """Folders searched for downloaded model files, in order. With ADHYAKSH_MODELS_DIR set it is the only one;
+    otherwise the user-profile folder, then the project's models/ folder (read only, for files placed there before)."""
+    if os.environ.get("ADHYAKSH_MODELS_DIR"):
+        return [weights_dir()]
+    return [weights_dir(), ROOT / "models"]
 
 
 def default_workspace() -> Path:

@@ -174,6 +174,13 @@ for m in history:
                                                       key=f"wrong_{m['id']}", help="Wrong intent? Correct it"):
                 st.session_state[f"correcting_{m['id']}"] = True
                 st.rerun()
+        if m["role"] == "assistant" and last_reply is not None and m["id"] == last_reply["id"]                 and svc.SETUP_HINT in (m["content"] or ""):
+            # No model could answer: offer the offline setup right here (checks, downloads only if missing, tests).
+            if st.button(svc.SETUP_HINT, icon=":material/download:", key=f"setup_{m['id']}"):
+                with st.status("Setting up offline AI", expanded=True) as _box:
+                    _res = svc.offline_setup_run(
+                        report=lambda s: _box.write(f"{'PASS' if s['ok'] else 'FAIL'} - {s['step']}: {s['detail']}"))
+                    _box.update(label=f"Offline AI setup: {_res['result']}", state="complete" if _res["ok"] else "error")
         if m["role"] == "assistant":
             intent_val = m.get("intent") or "unknown"
             if st.session_state.get(f"correcting_{m['id']}"):

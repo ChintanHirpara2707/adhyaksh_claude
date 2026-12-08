@@ -15,6 +15,7 @@ from adhyaksh.llm import base as llm
 from adhyaksh.memory import store
 from adhyaksh.nlu import entities, factorized, frames, registry
 from adhyaksh.rag import answerer, sources
+from adhyaksh.llm import cache as llm_cache
 from adhyaksh.result import (E_BLOCKED, E_LOW_CONFIDENCE, E_NEEDS_CONFIRM, E_NO_API_KEY, Result)
 from adhyaksh.safety import confirm as confirm_store
 from adhyaksh.safety import policy
@@ -254,6 +255,7 @@ class _Reply:
         self.text, self.intent, self.conf, self.action = text, intent, conf, action
         self.confirmation, self.sources, self.suggest_mode = confirmation, sources or [], suggest_mode
         self.stream = None  # a generator of reply pieces, when the reply is streamed
+        self.question = ""  # a model's answer to this question is kept in the answer cache when the stream ends
 
 
 def _confirm_reply(res: Result, lang: str, ctx: context.Context, retry, intent: str, shown: str) -> _Reply:
@@ -305,29 +307,37 @@ def _llm_answer(text: str, convo_id: int, lang: str, intent: str) -> _Reply:
     """General question answering: the provider chain (a running local model, or a consented cloud one), then the
     offline answers when no provider can be used or every one of them failed."""
     if not llm.available():
-        return _wiki_or_link(text, lang, intent)
+        return _last_resort(text, lang, intent)
     if _STREAM.get():
+        r = _Reply("", intent, action="llm")
+        r.question = text
+
+        def offline() -> str:  # every provider failed before writing anything
+            r.action = "fallback"
+            return _last_resort(text, lang, intent).text
+
         streamed = llm.stream_ask(_general_prompt(text, convo_id), timeout=llm.ANSWER_TIMEOUT, max_tokens=llm.ANSWER_TOKENS,
-                                  fallback=lambda: _wiki_or_link(text, lang, intent).text)
+                                  fallback=offline)
         if streamed.ok:
-            r = _Reply("", intent, action="llm")
             r.stream = streamed.data
             return r
     res = llm.ask(_general_prompt(text, convo_id), timeout=llm.ANSWER_TIMEOUT, max_tokens=llm.ANSWER_TOKENS)
     if res.ok:
         # A plain chat model has no tools: it must not claim to have done anything.
-        return _Reply(agent_native.guard_claims(res.data, []), intent, action="llm")
-    return _wiki_or_link(text, lang, intent)  # every provider failed: never a dead end
+        answer = agent_native.guard_claims(res.data, [])
+        llm_cache.put_answer(text, answer)
+        return _Reply(answer, intent, action="llm")
+    return _last_resort(text, lang, intent)  # every provider failed: never a dead end
 
 
-def _wiki_or_link(text: str, lang: str, intent: str) -> _Reply:
-    """No model is configured: with cloud consent try a free Wikipedia summary, else give a search link."""
-    if config.get_bool("cloud_consent"):
-        from adhyaksh.llm import wiki
-        extract = wiki.lookup(text, lang)
-        if extract:
-            return _Reply(extract, intent, action="wiki")
-    return _Reply(_t("llm_unavailable", lang, link=llm.search_link(text)), intent)
+def _last_resort(text: str, lang: str, intent: str) -> _Reply:
+    """No model answered: the answer cache, the offline FAQ, Wikipedia when online, then what to do next."""
+    from adhyaksh.llm import fallback
+    reply, source = fallback.answer(text, lang)
+    return _Reply(reply, intent, action={"cache": "cached", "faq": "faq", "wiki": "wiki"}.get(source, "no_model"))
+
+
+_wiki_or_link = _last_resort  # older name, kept for callers and tests
 
 
 # Requests to act on the computer that no tool covers: never hand these to a chat model.
@@ -1262,6 +1272,8 @@ def _finish_stream(r: _Reply, conversation_id: int, lang: str, mode: str, voice:
     finally:
         text = "".join(parts).strip()
         guarded = agent_native.guard_claims(text, []) if text else _t("error", lang, reason="the language model gave no answer")
+        if text and r.action == "llm" and r.question and guarded == text:
+            llm_cache.put_answer(r.question, text)  # a real model answer (not the offline fallback) for next time
         if guarded != text:
             yield "\n\n" + guarded  # a plain chat model has no tools: correct any claim that it did something
         ms = (time.perf_counter() - t0) * 1000

@@ -109,6 +109,15 @@ stt_available = stt.available
 stt_transcribe = stt.transcribe
 
 
+# adhyaksh.llm.fallback / adhyaksh.llm.setup: a reply that could not be answered offers the one-click offline setup
+from adhyaksh.llm.fallback import SETUP_HINT  # noqa: E402
+
+
+def offline_setup_run(report=None) -> dict:
+    from adhyaksh.llm import setup
+    return setup.run(report)
+
+
 def save_intent_correction(message_id: int, correct_intent: str, note: str = "") -> None:
     """Store the user's correction of a misread message (used as training feedback)."""
     db.execute("INSERT INTO feedback(message_id, correct_intent, note, created_at) VALUES(?,?,?,?)",

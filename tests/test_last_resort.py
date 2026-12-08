@@ -1,0 +1,92 @@
+"""No dead ends: when no model answers, the answer cache, the offline FAQ, Wikipedia (online + consent), then one
+clear line with the offline setup. The network is refused in tests (conftest)."""
+from __future__ import annotations
+
+import requests
+
+from adhyaksh import config
+from adhyaksh.chat import context, engine
+from adhyaksh.llm import base as llm
+from adhyaksh.llm import cache, fallback
+from tests.helpers import fresh_env
+
+
+def setup_function():
+    fresh_env()
+    cache.clear()
+
+
+def test_faq_answers_questions_about_the_assistant_only():
+    assert "files and folders" in fallback.faq("what can you do?")
+    assert "Models used" in fallback.faq("which models do you use")
+    assert "offline" in fallback.faq("can you work offline").lower()
+    assert fallback.faq("what is cloud computing") is None  # a general question is not about the assistant
+    assert fallback.faq("tell me about the moon") is None
+
+
+def test_order_cache_then_faq_then_wiki_then_message(monkeypatch):
+    cache.put_answer("Why is the sky blue?", "Because of Rayleigh scattering.")
+    text, source = fallback.answer("why is the sky blue")
+    assert source == "cache" and "Rayleigh" in text
+    text, source = fallback.answer("what can you do")
+    assert source == "faq"
+    config.set_value("cloud_consent", "true")
+    monkeypatch.setattr(llm, "_probe_online", lambda: True)
+    llm.forget_reachability()
+    from adhyaksh.llm import wiki
+    monkeypatch.setattr(wiki, "lookup", lambda q, lang: "Mount Everest is the highest mountain.")
+    text, source = fallback.answer("tallest mountain on earth")
+    assert source == "wiki" and "Everest" in text
+    monkeypatch.setattr(llm, "_probe_online", lambda: False)
+    llm.forget_reachability()
+    text, source = fallback.answer("tallest mountain on earth")
+    assert source == "none" and fallback.SETUP_HINT in text and "google.com/search" in text
+
+
+def test_no_wikipedia_without_consent(monkeypatch):
+    monkeypatch.setattr(llm, "_probe_online", lambda: True)
+    llm.forget_reachability()
+    from adhyaksh.llm import wiki
+    monkeypatch.setattr(wiki, "lookup", lambda q, lang: (_ for _ in ()).throw(AssertionError("must not be called")))
+    assert fallback.answer("tallest mountain")[1] == "none"
+
+
+def _ask(text: str, stream: bool = False) -> str:
+    """The general-question path of the engine (what a knowledge question reaches), with or without streaming."""
+    cid = context.new_conversation()
+    token = engine._STREAM.set(stream)
+    try:
+        r = engine._llm_answer(text, cid, "en", "knowledge_question")
+    finally:
+        engine._STREAM.reset(token)
+    if r.stream is None:
+        return r.text
+    return "".join(engine._finish_stream(r, cid, "en", "chat", False, 0.0))
+
+
+def test_engine_never_says_cloud_use_is_off():
+    reply = _ask("explain how vaccines work")
+    assert "cloud use is off" not in reply.lower() and fallback.SETUP_HINT in reply
+
+
+def test_streamed_question_falls_back_when_every_provider_fails(monkeypatch):
+    config.set_value("llm_provider", "ollama")
+
+    def down(*a, **k):
+        raise requests.ConnectionError("down")
+    from adhyaksh import net
+    monkeypatch.setattr(net, "post", down)
+    text = _ask("explain how vaccines work", stream=True)
+    assert text.strip() and fallback.SETUP_HINT in text
+    assert cache.get_answer("explain how vaccines work") is None  # the fallback text is never cached as an answer
+
+
+def test_model_answers_are_kept_for_later(monkeypatch):
+    config.set_value("llm_provider", "ollama")
+    monkeypatch.setattr(llm.Provider, "complete", lambda self, prompt, **k: llm.Result.success("Vaccines train immunity."))
+    assert _ask("explain how vaccines work") == "Vaccines train immunity."
+    assert cache.get_answer("Explain how vaccines work!") == "Vaccines train immunity."
+    from adhyaksh.llm.ollama import OllamaProvider
+    monkeypatch.setattr(OllamaProvider, "_stream", lambda self, prompt, timeout: iter(["Germs ", "are ", "small."]))
+    assert _ask("what are germs", stream=True) == "Germs are small."
+    assert cache.get_answer("what are germs") == "Germs are small."

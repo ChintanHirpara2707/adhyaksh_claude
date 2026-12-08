@@ -20,8 +20,10 @@ def test_general_questions_use_model_wiki_or_link(monkeypatch):
     # No consent, no model: search link only, nothing leaves the machine.
     monkeypatch.setattr(wiki, "lookup", lambda *a, **k: (_ for _ in ()).throw(AssertionError("sent without consent")))
     assert "google.com/search" in engine.handle_message(q, cid).data["reply"]
-    # Consent but no model: Wikipedia fallback.
+    # Consent but no model: Wikipedia fallback (only when online).
     config.set_value("cloud_consent", "true")
+    monkeypatch.setattr(llm, "_probe_online", lambda: True)
+    llm.forget_reachability()
     monkeypatch.setattr(wiki, "lookup", lambda text, lang="en", **k: "Rayleigh scattering. (Source: Wikipedia)")
     assert "Rayleigh" in engine.handle_message(q, cid).data["reply"]
     # Local model needs no consent and receives the history-aware prompt.

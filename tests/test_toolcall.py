@@ -254,6 +254,6 @@ def test_agent_runs_on_a_json_only_model_end_to_end(monkeypatch):
     """The whole loop with a model that has no native tools: the call is parsed, validated and executed."""
     seen = _script(monkeypatch, [{"text": '{"tool_calls": [{"name": "get_time", "arguments": {}}]}', "tool_calls": []},
                                  {"text": '{"answer": "It is noon."}', "tool_calls": []}], model="gemma2:2b")
-    r = engine.handle_message("what time is it", context.new_conversation()).data
+    r = engine.handle_message("work out the time for me and tell me in a full sentence", context.new_conversation()).data
     assert r["reply"] == "It is noon." and r["intent"] == "agent"
     assert '"status": "ok"' in seen[1]["messages"][-1]["content"]  # tool result fed back as plain text

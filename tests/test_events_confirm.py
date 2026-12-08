@@ -51,6 +51,7 @@ def test_a_message_goes_thinking_executing_idle_and_publishes_the_reply():
     policy.run_guarded("file_create", "x", lambda: Result.success({}))  # level 1: executing
     engine.handle_message("hello", context.new_conversation())
     seen = [(e["type"], e.get("state")) for e in list(q.queue)]
+    seen = [x for x in seen if x[0] != "progress"]  # stage and final events of the thinking indicator follow the reply
     assert ("state", "executing") in seen and ("state", "thinking") in seen and seen[-1] == ("reply", None)
     assert ("state", "idle") in seen and events.current_state()["state"] == "idle"
 

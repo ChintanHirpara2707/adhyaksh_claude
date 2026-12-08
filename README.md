@@ -150,6 +150,14 @@ the third is the 238 held-out real commands (results in `docs/REAL_EVAL.md`), an
 in all five language styles keep their action, polarity and negation (it must stay at 100 percent). GitHub Actions
 (`.github/workflows/ci.yml`) runs all four on Windows with Python 3.11 and 3.12.
 
+## Offline use, prefetch and doctor
+
+Run `setup_offline.bat` once (installs the small Ollama model `llama3.2:1b`, about 1.3 GB), then
+`python -m adhyaksh.prefetch` (optional vision, speech and embedding models, about 0.4 GB) and
+`python -m adhyaksh.doctor` (PASS or FAIL per item with the fix command; exit code 1 if a required item fails; the same
+list is on the Health page). The provider is `auto`: your chosen provider, other cloud providers with a key, Ollama,
+then saved answers and a built-in FAQ. Steps and an airplane-mode checklist: `docs/OFFLINE.md`.
+
 ## Health
 
 The Health page lists every required and optional package with its version, every model file, the database,

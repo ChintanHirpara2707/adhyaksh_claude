@@ -79,10 +79,27 @@ def system_prompt(mode: str) -> str:
     return "\n".join(lines)
 
 
+# The small offline model (about 1B parameters, 2048-token context) gets a short tool list: all 48 schemas are about
+# 3,500 tokens and crowd out the conversation. Commands the rules and intent model understand never reach it anyway.
+SMALL_MODEL_TOOLS = ("file_create", "file_read", "file_search", "app_open", "app_close", "memory_save", "memory_recall",
+                     "doc_question", "reminder_add", "system_status", "get_time", "ask_user")
+
+
+def _small_model() -> bool:
+    """True when the turn goes to a known small offline model (1.5 GB or less, such as llama3.2:1b)."""
+    from adhyaksh.llm import ollama, toolcall
+    if toolcall.active_provider() != "ollama":
+        return False
+    gb = ollama.MODEL_SIZES_GB.get(ollama.model_name().casefold())
+    return gb is not None and gb <= ollama.MAX_MODEL_GB
+
+
 def _tools_for(mode: str) -> list[dict]:
     schemas = tool_registry.schemas()
     if mode == "chat":
         schemas = [s for s in schemas if s["name"] in CHAT_MODE_TOOLS]
+    if _small_model():
+        schemas = [s for s in schemas if s["name"] in SMALL_MODEL_TOOLS]
     return schemas
 
 

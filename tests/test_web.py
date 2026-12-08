@@ -153,6 +153,7 @@ def test_agent_reply_gets_the_sources_even_if_the_model_drops_them(internet, mon
     internet["pages"]["https://html.duckduckgo.com/html/"] = _Resp(200, SEARCH)
     internet["pages"]["https://a.example/python"] = _Resp(200, b"<p>The latest Python version is 3.14 now.</p>")
     config.set_value("llm_provider", "ollama")
+    config.set_value("ollama_model", "llama3.2:3b")  # web_search is not in the small model's short tool list
     script = iter([{"text": "", "tool_calls": [{"id": "s", "name": "web_search", "arguments": {"query": "latest python"}}]},
                    {"text": "The latest Python is 3.14.", "tool_calls": []}])
     monkeypatch.setattr(llm, "chat", lambda *a, **k: Result.success(next(script)))

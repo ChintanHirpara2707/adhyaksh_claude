@@ -26,6 +26,7 @@ def _setup(monkeypatch, script):
     config.set_value("allowed_folders", json.dumps([str(ws)]))
     config.set_value("default_work_folder", str(ws))
     config.set_value("llm_provider", "ollama")
+    config.set_value("ollama_model", "llama3.2:3b")  # a larger local model sees every tool
     config.set_value("routing", "llm_first")
     seen, steps = [], iter(script)
 

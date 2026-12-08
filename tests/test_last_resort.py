@@ -90,3 +90,27 @@ def test_model_answers_are_kept_for_later(monkeypatch):
     monkeypatch.setattr(OllamaProvider, "_stream", lambda self, prompt, timeout: iter(["Germs ", "are ", "small."]))
     assert _ask("what are germs", stream=True) == "Germs are small."
     assert cache.get_answer("what are germs") == "Germs are small."
+
+
+def test_identical_recent_question_is_answered_instantly(monkeypatch):
+    config.set_value("llm_provider", "ollama")
+    calls = []
+    monkeypatch.setattr(llm.Provider, "complete",
+                        lambda self, prompt, **k: calls.append(prompt) or llm.Result.success("Light bends."))
+    assert _ask("why do rainbows form") == "Light bends."
+    import time
+    t0 = time.perf_counter()
+    assert _ask("Why do rainbows form?") == "Light bends."
+    assert (time.perf_counter() - t0) < 0.5 and len(calls) == 1  # no second model call
+    with llm.fresh():  # Regenerate asks the model again
+        _ask("why do rainbows form")
+    assert len(calls) == 2
+
+
+def test_old_answers_are_not_instant(monkeypatch):
+    import time as _time
+    cache.put_answer("why is grass green", "Chlorophyll.")
+    real = _time.time
+    monkeypatch.setattr(cache.time, "time", lambda: real() + cache.RECENT_TTL + 1)
+    assert cache.get_answer("why is grass green") is None  # older than 10 minutes: asked again
+    assert cache.get_answer("why is grass green", max_age=cache.KEEP_TTL) == "Chlorophyll."  # still a last resort

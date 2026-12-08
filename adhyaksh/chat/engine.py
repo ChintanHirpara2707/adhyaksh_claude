@@ -356,6 +356,9 @@ def _general_prompt(text: str, convo_id: int) -> str:
 def _llm_answer(text: str, convo_id: int, lang: str, intent: str) -> _Reply:
     """General question answering: the provider chain (a running local model, or a consented cloud one), then the
     offline answers when no provider can be used or every one of them failed."""
+    recent = None if llm._FRESH.get() else llm_cache.get_answer(text)  # Regenerate always asks again
+    if recent is not None:
+        return _Reply(recent, intent, action="cached")  # the same question a moment ago: answered at once
     if not llm.available():
         return _last_resort(text, lang, intent)
     if _STREAM.get():

@@ -93,6 +93,17 @@ with st.form("llm"):
 if svc.get_bool("cloud_consent") and svc.get("llm_provider") in svc.PROVIDERS:
     st.warning("Cloud use is ON. Questions and document passages may be sent to the selected provider.")
 
+st.subheader("Offline AI")
+_plan = svc.offline_setup_plan()
+st.caption(f"Model {_plan['model']} ({_plan['size']}), stored in {_plan['folder']} ({_plan['free_gb']} GB free). "
+           + ("Ollama: running. " if _plan["running"] else "Ollama: not running. " if _plan["installed"] else "Ollama: not installed. ")
+           + ("Model: downloaded." if _plan["pulled"] else "Model: not downloaded yet."))
+if st.button("Set up offline AI", key="offline_setup",
+             help="Checks Ollama, starts it, downloads the model shown above (only if missing) and asks it a test question."):
+    with st.status("Setting up offline AI", expanded=True) as _box:
+        _res = svc.offline_setup_run(report=lambda s: _box.write(f"{'PASS' if s['ok'] else 'FAIL'} - {s['step']}: {s['detail']}"))
+        _box.update(label=f"Offline AI setup: {_res['result']}", state="complete" if _res["ok"] else "error")
+
 st.subheader("Voice")
 with st.form("voice"):
     _engine = st.radio("Speech recognition", ["browser", "local"], horizontal=True,

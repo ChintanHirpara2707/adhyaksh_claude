@@ -9,6 +9,7 @@ CHAT_URL = "http://127.0.0.1:11434/api/chat"
 # The offline model: small enough for a laptop with little free disk (at most 1.5 GB). Download sizes from the
 # Ollama library pages (checked 2026-12-08); the name is the "ollama_model" setting.
 DEFAULT_MODEL = "llama3.2:1b"
+KEEP_ALIVE = "30m"  # keep the model loaded between questions (Ollama unloads it after 5 minutes by default)
 MAX_MODEL_GB = 1.5
 MODEL_SIZES_GB = {
     "llama3.2:1b": 1.3,

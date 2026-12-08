@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from adhyaksh import config, events, logging_setup, persona, responses
+from adhyaksh import config, events, logging_setup, persona, progress, responses
 from adhyaksh.chat import context, identity, router
 from adhyaksh.agent import native as agent_native
 from adhyaksh.llm import base as llm
@@ -487,6 +487,7 @@ def _vision_reply(text: str, slots: dict, ctx: context.Context, c: dict) -> _Rep
     if ctx.images and router._OCR.search(text or ""):
         return _ocr_reply(text, {}, ctx, c)
     if ctx.images:
+        progress.working("Finding objects in the image")
         res = features.analyze_image(ctx.images[0], text, ctx=c)
         if not res.ok:
             return _Reply("I could not analyse that image: " + res.message.rstrip(".") + ".", "vision_detect", action="vision")
@@ -516,6 +517,7 @@ def _vision_reply(text: str, slots: dict, ctx: context.Context, c: dict) -> _Rep
 
 def _ocr_reply(text: str, slots: dict, ctx: context.Context, c: dict) -> _Reply:
     """Read printed text from an attached image, or from the screen when asked."""
+    progress.working("Reading the text (OCR)")
     image, source = (ctx.images[0] if ctx.images else None), "image"
     if image is None and slots.get("screen"):
         shot = system.screenshot(ctx=c)
@@ -1175,6 +1177,7 @@ def _ingest_attachments(attachments: list[tuple[str, bytes]]) -> tuple[list[str]
     from adhyaksh.rag import loader
     ok, bad, names = [], [], []
     for name, data in attachments:
+        progress.working(f"Reading and indexing {name}")
         res = loader.ingest_bytes(name, data)
         if res.ok:
             ok.append(f"{res.data['filename']} ({res.data['chunks']} passages)")
@@ -1277,6 +1280,7 @@ def _handle_message(text: str, conversation_id: int, voice: bool, mode: str,
     ctx = context.get(conversation_id)
     ctx.images = images or None
     events.set_state("thinking")
+    progress.stage(progress.UNDERSTANDING)  # always before any answer text
     try:
         if images and not attachments:
             r = _vision_reply(text, {}, ctx, _ctx_for(text, "vision_detect"))
@@ -1307,6 +1311,7 @@ def _handle_message(text: str, conversation_id: int, voice: bool, mode: str,
     logging_setup.event("chat_message", intent=r.intent, confidence=round(r.conf, 3), action=r.action or "",
                         lang=lang, mode=mode, voice=voice, ms=round(ms, 1))
     context.save_message(conversation_id, "assistant", r.text, r.intent, r.conf, ms)
+    progress.final(ok=r.intent != "error", text=r.text[:200])
     result = {"reply": r.text, "intent": r.intent, "confidence": round(r.conf, 3), "action": r.action,
               "latency_ms": round(ms, 1), "confirmation": r.confirmation, "sources": r.sources,
               "lang": lang, "voice": voice, "mode": mode}
@@ -1335,6 +1340,7 @@ def _finish_stream(r: _Reply, conversation_id: int, lang: str, mode: str, voice:
         logging_setup.event("chat_message", intent=r.intent, confidence=round(r.conf, 3), action=r.action or "",
                             lang=lang, mode=mode, voice=voice, ms=round(ms, 1), streamed=True)
         context.save_message(conversation_id, "assistant", guarded, r.intent, r.conf, ms)
+        progress.final(ok=bool(text), text=guarded[:200])
 
 
 # ---------------------------------------------------------------------------

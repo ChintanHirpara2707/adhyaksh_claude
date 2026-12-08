@@ -34,6 +34,8 @@ def _source_lines(sources: list[dict]) -> str:
 
 
 def answer(question: str, notebook_id: int | None = None) -> Result:
+    from adhyaksh import progress
+    progress.stage(progress.SEARCHING)
     hits = retriever.retrieve(question, notebook_id=notebook_id)
     good = [h for h in hits if h["score"] >= _threshold(h.get("method", "tfidf"))]
     if not good:

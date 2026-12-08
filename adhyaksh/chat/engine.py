@@ -323,17 +323,32 @@ def _need(ctx: context.Context, intent: str, need: str, slots: dict, question: s
     return _Reply(question, intent, action="clarify")
 
 
+SMALL_TURNS, SMALL_TURN_CHARS = 4, 300  # the small offline model sees the last 4 turns, each cut to 300 characters
+
+
+def _small_model_first() -> bool:
+    from adhyaksh.llm import ollama
+    names = llm.chain_names()
+    return bool(names) and names[0] == "ollama" and ollama.is_small()
+
+
 def _general_prompt(text: str, convo_id: int) -> str:
-    """System prompt, user's name, recent turns and the new question as one prompt."""
+    """System prompt, user's name, recent turns and the new question as one prompt. For the small offline model the
+    prompt is kept short (system part under 250 tokens, last 4 turns, trimmed) so it fits a 2048-token context."""
     name = identity.get_name()
-    parts = [llm.SYSTEM_PROMPT,
-             "When asked what you can do or which features you have, answer from this list only: " + persona.CAPABILITIES]
+    small = _small_model_first()
+    if small:
+        parts = [persona.SHORT_STYLE]
+    else:
+        parts = [llm.SYSTEM_PROMPT,
+                 "When asked what you can do or which features you have, answer from this list only: " + persona.CAPABILITIES]
     if name:
         parts.append(f"The user's name is {name}.")
-    turns = [m for m in context.history(convo_id)[:-1] if m["content"]][-8:]
+    keep, cut = (SMALL_TURNS, SMALL_TURN_CHARS) if small else (8, 600)
+    turns = [m for m in context.history(convo_id)[:-1] if m["content"]][-keep:]
     if turns:
         parts.append("Conversation so far:\n" + "\n".join(
-            f"{'User' if m['role'] == 'user' else 'Assistant'}: {m['content'][:600]}" for m in turns))
+            f"{'User' if m['role'] == 'user' else 'Assistant'}: {m['content'][:cut]}" for m in turns))
     parts.append(f"User: {text}\nAssistant:")
     return "\n\n".join(parts)
 

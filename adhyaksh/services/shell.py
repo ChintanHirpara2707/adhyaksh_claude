@@ -15,6 +15,12 @@ def pages() -> list[tuple[str, str]]:
     return [p for _, group in NAV for p in group]
 
 
+def warm_up_offline_model() -> None:
+    """Start loading the offline model in the background (never blocks the page; does nothing without Ollama)."""
+    from adhyaksh.llm import ollama
+    ollama.warm_up_async()
+
+
 def status() -> list[str]:
     """Short lines for the bottom of the sidebar: where answers come from and whether anything may leave the PC."""
     from adhyaksh.llm import base as llm

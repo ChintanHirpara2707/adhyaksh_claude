@@ -201,6 +201,41 @@ def _native_reply(res: dict, ctx: context.Context, text: str) -> _Reply:
     return _Reply(res.get("reply") or "I could not complete that.", "agent", 1.0, action="agent", extra=res.get("ui") or {})
 
 
+# Words that join two requests ("open notepad and tell me a joke"): such a request goes to the model when one is usable.
+_COMPOUND = re.compile(r"\b(and|then|also|plus|aur|phir|ane|pachi|pachhi)\b|और|फिर|અને|પછી", re.IGNORECASE)
+
+# Intents that are answers or questions rather than commands: a confident guess of these does not keep a request
+# away from the model.
+_NOT_COMMANDS = {"unknown", "knowledge_question", "out_of_scope", "doc_question", "greeting", "smalltalk"}
+
+
+def _handled_locally(text: str) -> bool:
+    """True when the rules or a confident intent model understand the request as a single command, so it runs here
+    without a language model round trip (fast, offline, private). Several steps, plain questions and uncertain
+    guesses still go to the model."""
+    if router.split_steps(text) or _looks_multi_step(text):
+        return False
+    rule = router.understand(text)
+    if rule is not None:
+        rest = text
+        for value in rule.slots.values():  # "and" inside a note's text or a fact is content, not a second request
+            if isinstance(value, str) and value.strip():
+                rest = rest.replace(value, " ")
+        return not _COMPOUND.search(rest)
+    if _is_general_question(text):
+        return False
+    try:
+        intent, conf, gap = registry.predict(text)
+    except Exception:
+        return False
+    if intent in _NOT_COMMANDS or _general_override(text, intent):
+        return False
+    if intent == "file_delete" and not router.has_delete_word(text):
+        return False
+    agree, _ = factorized.cross_check(text, intent)
+    return agree and conf >= config.get_float("confidence_threshold") and gap >= registry.MIN_GAP
+
+
 def _native_dispatch(text: str, ctx: context.Context, convo_id: int, lang: str, mode: str) -> _Reply | None:
     """Tool-calling agent first. None means the model is unavailable or unreachable: use the offline path."""
     res = agent_native.run(text, convo_id, lang, mode)
@@ -1045,8 +1080,9 @@ def _process(text: str, ctx: context.Context, convo_id: int, lang: str, mode: st
         # A question about a named document is answered from it, and a question about the models from the capability
         # text, on every path (before the agent and the notebook); neither is a file command.
         return _dispatch(fq.intent, text, fq.slots, ctx, convo_id, lang, mode=mode)
-    if agent_native.available():
-        fast = frames.command(text) if config.get("routing") == "local_first" else None
+    local_first = config.get("routing") == "local_first"
+    if agent_native.available() and not (local_first and _handled_locally(text)):
+        fast = frames.command(text) if local_first else None
         if fast is not None:
             # A complete, unambiguous single command: run it here, without a model round trip (faster, works
             # offline, and nothing is sent to a cloud model).

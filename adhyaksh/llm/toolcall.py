@@ -131,8 +131,15 @@ def _model_key(provider: str, model: str) -> str:
     return f"{provider}:{model}".casefold()
 
 
+def active_provider() -> str:
+    """The provider a turn goes to first: the head of the provider chain ("auto" is not a provider), else the setting."""
+    from adhyaksh.llm import base as llm
+    names = llm.chain_names()
+    return names[0] if names else llm.chosen()
+
+
 def capabilities(provider: str | None = None, model: str | None = None) -> Capabilities:
-    provider = provider if provider is not None else config.get("llm_provider")
+    provider = provider if provider is not None else active_provider()
     if model is None:
         model = config.get(f"{provider}_model") if f"{provider}_model" in config.DEFAULTS else ""
     mode = config.get("llm_tool_mode")

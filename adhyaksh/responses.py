@@ -144,8 +144,8 @@ TEMPLATES: dict[str, dict[str, str]] = {
     "status": {"en": "CPU {cpu:.0f} percent, memory {ram:.0f} percent, disk {disk:.0f} percent used."},
     "help": {"en": "{capabilities}"},
     "doc_not_found": {"en": "Not found in your documents."},
-    "llm_unavailable": {"en": "I need a language model for that, and none is set up. Search the web: {link}"},
-    "llm_blocked": {"en": "That needs a cloud language model, and cloud use is off in Settings. Search the web: {link}"},
+    "llm_unavailable": {"en": "I need a language model for that, and none is reachable. Click 'Set up offline AI' in "
+                              "Settings to install the free offline model, then ask again. Search the web: {link}"},
     "blocked": {"en": "That is not allowed: {reason}."},
     "cancelled": {"en": "Cancelled. Nothing was changed.", "hi": "रद्द किया। कुछ नहीं बदला।", "gu": "રદ કર્યું. કંઈ બદલાયું નથી."},
     "ask_web_url": {"en": "Which website, or what should I search for?",

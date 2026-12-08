@@ -4,6 +4,7 @@ import streamlit as st
 
 from adhyaksh.services import settings as svc
 from adhyaksh.ui import components as ui
+from adhyaksh.ui import thinking
 
 ui.page_header("Settings", "Folders, models, language model access, applications and your data.")
 st.caption(f"Version {svc.version}. Data folder: {svc.data_dir()}. Database schema {svc.db_schema_version()}.")
@@ -42,15 +43,18 @@ st.subheader("Language model and cloud use")
 st.caption(f"Document retrieval method: {'Gemini embeddings' if svc.retriever_embedding_mode() == 'gemini' else 'TF-IDF (offline)'}. "
            "Nothing leaves this computer unless you grant consent below and add a key.")
 with st.form("llm"):
-    _providers = ["", "groq", "gemini", "ollama", "openai_compat"]
-    provider = st.selectbox("Provider", _providers, index=_providers.index(svc.get("llm_provider")),
-                            format_func=lambda x: {"": "None (offline mode)", "ollama": "Ollama (local, free, no key)",
+    _providers = ["auto", "groq", "gemini", "ollama", "openai_compat"]
+    _current = svc.get("llm_provider") or "auto"
+    provider = st.selectbox("Provider", _providers, index=_providers.index(_current) if _current in _providers else 0,
+                            format_func=lambda x: {"auto": "Automatic (best available: cloud with a key and consent, else the offline model)",
+                                                   "ollama": "Ollama (local, free, no key)",
                                                    "openai_compat": "OpenAI-compatible server (LM Studio, llama.cpp, vLLM, OpenRouter)"}.get(x, x))
-    existing = svc.llm_api_key(provider) if provider else ""
+    existing = svc.llm_api_key(provider) if provider in svc.PROVIDERS else ""
     key = st.text_input("API key", type="password", placeholder=svc.llm_mask(existing) if existing else "Not set")
     groq_model = st.text_input("Groq model", value=svc.get("groq_model"))
     gemini_model = st.text_input("Gemini model", value=svc.get("gemini_model"))
-    ollama_model = st.text_input("Ollama model (installed locally, e.g. llama3.2:3b)", value=svc.get("ollama_model"))
+    ollama_model = st.text_input("Offline model (Ollama). Default llama3.2:1b, about 1.3 GB; keep it at 1.5 GB or less",
+                                 value=svc.get("ollama_model"))
     compat_url = st.text_input("OpenAI-compatible base URL (a 127.0.0.1 address stays on this PC)", value=svc.get("openai_compat_url"))
     compat_model = st.text_input("OpenAI-compatible model name", value=svc.get("openai_compat_model"))
     _modes = ["auto", "native", "json"]
@@ -90,6 +94,17 @@ with st.form("llm"):
 if svc.get_bool("cloud_consent") and svc.get("llm_provider") in svc.PROVIDERS:
     st.warning("Cloud use is ON. Questions and document passages may be sent to the selected provider.")
 
+st.subheader("Offline AI")
+_plan = svc.offline_setup_plan()
+st.caption(f"Model {_plan['model']} ({_plan['size']}), stored in {_plan['folder']} ({_plan['free_gb']} GB free). "
+           + ("Ollama: running. " if _plan["running"] else "Ollama: not running. " if _plan["installed"] else "Ollama: not installed. ")
+           + ("Model: downloaded." if _plan["pulled"] else "Model: not downloaded yet."))
+if st.button("Set up offline AI", key="offline_setup",
+             help="Checks Ollama, starts it, downloads the model shown above (only if missing) and asks it a test question."):
+    with st.status("Setting up offline AI", expanded=True) as _box:
+        _res = svc.offline_setup_run(report=lambda s: _box.write(f"{'PASS' if s['ok'] else 'FAIL'} - {s['step']}: {s['detail']}"))
+        _box.update(label=f"Offline AI setup: {_res['result']}", state="complete" if _res["ok"] else "error")
+
 st.subheader("Voice")
 with st.form("voice"):
     _engine = st.radio("Speech recognition", ["browser", "local"], horizontal=True,
@@ -116,8 +131,9 @@ if svc.get("stt_engine") == "local":
         st.warning("Local speech recognition needs `pip install faster-whisper` (about 140 MB). The browser engine is used until then.")
     elif not svc.stt_model_present():
         if st.button(f"Download the '{svc.stt_model_size()}' speech model ({svc.SIZES[svc.stt_model_size()].split(',')[0]})"):
-            with st.spinner("Working"):
-                _ok, _msg = svc.stt_download()
+            _box = st.empty()
+            _ok, _msg = thinking.run(svc.stt_download, _box, label="Downloading the speech model")
+            _box.empty()
             (st.success if _ok else st.error)(_msg)
     else:
         st.caption(f"Local speech model '{svc.stt_model_size()}' is ready. Audio never leaves this laptop.")
@@ -153,8 +169,9 @@ if not svc.embedder_installed():
     st.info("Optional: run `pip install fastembed` (about 28 MB) to enable local embeddings.")
 elif not svc.embedder_model_present():
     if st.button("Download the local embedding model (about 240 MB, one time)"):
-        with st.spinner("Working"):
-            _ok, _msg = svc.embedder_download()
+        _box = st.empty()
+        _ok, _msg = thinking.run(svc.embedder_download, _box, label="Downloading the embedding model")
+        _box.empty()
         (st.success if _ok else st.error)(_msg)
 else:
     _use = st.checkbox("Use local embeddings for document search", value=svc.get("embeddings_local") != "off")

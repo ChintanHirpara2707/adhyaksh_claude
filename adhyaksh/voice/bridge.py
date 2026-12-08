@@ -38,7 +38,8 @@ def component_config() -> dict:
         rate = min(1.6, max(0.6, float(config.get("tts_rate"))))
     except ValueError:
         rate = 1.0
-    return {"engine": "local" if stt.available() else "browser", "bargeIn": config.get_bool("voice_barge_in"),
+    engine, note = stt.engine()
+    return {"engine": engine, "engineNote": note, "bargeIn": config.get_bool("voice_barge_in"),
             "rate": rate, "voiceName": config.get("tts_voice"), "wakeWords": speech.wake_words(config.get("wake_words")),
             "vadThreshold": 0.02}
 

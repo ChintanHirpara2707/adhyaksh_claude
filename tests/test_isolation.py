@@ -16,10 +16,12 @@ def test_no_api_key_is_visible():
     assert llm.api_key("gemini") == "" and llm.api_key("groq") == "" and llm.api_key("openai_compat") == ""
 
 
-def test_the_real_env_file_is_never_used():
+def test_the_real_env_file_is_never_used(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "")  # set_key also sets os.environ: monkeypatch removes it again afterwards
     assert llm.ENV_FILE != config.ROOT / ".env"
     llm.set_key("groq", "gsk_fake_for_isolation_test")
     assert llm.ENV_FILE.read_text(encoding="utf-8").strip() == "GROQ_API_KEY=gsk_fake_for_isolation_test"
+    llm.ENV_FILE.write_text("", encoding="utf-8")  # the key must not reach later tests through the file either
 
 
 def test_a_cloud_provider_is_unusable_even_with_consent():

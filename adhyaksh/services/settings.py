@@ -52,6 +52,17 @@ llm_api_key = llm.api_key
 llm_mask = llm.mask
 llm_set_key = llm.set_key
 
+
+# adhyaksh.llm.setup (one-step offline AI)
+def offline_setup_plan() -> dict:
+    from adhyaksh.llm import setup
+    return setup.plan()
+
+
+def offline_setup_run(report=None) -> dict:
+    from adhyaksh.llm import setup
+    return setup.run(report)
+
 # adhyaksh.nlu.registry
 registry_reload = registry.reload
 registry_set_active = registry.set_active

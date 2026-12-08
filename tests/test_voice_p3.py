@@ -107,7 +107,7 @@ def test_local_engine_only_when_model_is_present():
     assert not stt.model_present() and not stt.available()
     assert bridge.component_config()["engine"] == "browser"
     res = stt.transcribe(_wav(), "en-IN")
-    assert not res.ok and ("not downloaded" in res.message or "faster-whisper" in res.message)
+    assert not res.ok and ("not on this computer" in res.message or "faster-whisper" in res.message)
 
 
 def test_handle_audio_applies_wake_word_and_cleans_text(monkeypatch):

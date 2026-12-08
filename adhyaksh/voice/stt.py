@@ -29,9 +29,23 @@ def model_size() -> str:
 
 
 def download_root():
-    d = config.models_dir() / "whisper"
+    """Where a download is written (config.weights_dir(), never inside the project folder)."""
+    d = config.weights_dir() / "whisper"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def _present_root(size: str | None = None):
+    """The folder (of config.weights_dirs()) that holds the model files, or None."""
+    key = f"faster-whisper-{size or model_size()}".lower()
+    for base in config.weights_dirs():
+        root = base / "whisper"
+        if not root.is_dir():
+            continue
+        for p in root.glob("models--*"):
+            if p.name.lower().endswith(key) and any(f.name == "model.bin" for f in p.rglob("model.bin")):
+                return root
+    return None
 
 
 def installed() -> bool:
@@ -43,26 +57,49 @@ def installed() -> bool:
 
 
 def model_present(size: str | None = None) -> bool:
-    key = f"faster-whisper-{size or model_size()}".lower()
-    for p in download_root().glob("models--*"):
-        if p.name.lower().endswith(key) and any(f.name == "model.bin" for f in p.rglob("model.bin")):
-            return True
-    return False
+    return _present_root(size) is not None
+
+
+def ready() -> bool:
+    """The faster-whisper package and the chosen model are on this computer."""
+    return installed() and model_present()
+
+
+def engine() -> tuple[str, str]:
+    """("local" or "browser", note). The browser's speech recognition needs the internet in Chrome, so when the PC
+    is offline speech switches to the local model by itself; the note says so, or says what to install."""
+    if config.get("stt_engine") == "local" and ready():
+        return "local", ""
+    from adhyaksh.llm import base
+    if base.online():
+        return "browser", ""
+    if ready():
+        return "local", "Offline: speech is recognised on this laptop (faster-whisper)."
+    need = ("pip install faster-whisper, then " if not installed() else "") + "python -m adhyaksh.prefetch --whisper"
+    return "browser", ("Offline: the browser's speech recognition may not work without the internet, and the local "
+                       f"speech model is not installed. While online, run: {need}")
 
 
 def available() -> bool:
-    """True when local transcription can run now."""
-    return config.get("stt_engine") == "local" and installed() and model_present()
+    """True when local transcription is used now (chosen in Settings, or automatically while offline)."""
+    return engine()[0] == "local"
 
 
 def _load(local_only: bool = True):
     with _LOCK:
         if _MODEL["obj"] is None or _MODEL["size"] != model_size():
             from faster_whisper import WhisperModel
+            root = (_present_root() or download_root()) if local_only else download_root()
             _MODEL["obj"] = WhisperModel(model_size(), device="cpu", compute_type="int8",
-                                         download_root=str(download_root()), local_files_only=local_only)
+                                         download_root=str(root), local_files_only=local_only)
             _MODEL["size"] = model_size()
         return _MODEL["obj"]
+
+
+def fetch(size: str) -> None:
+    """Download one speech model (python -m adhyaksh.prefetch) into download_root(); raises on failure."""
+    from faster_whisper import download_model
+    download_model(size, cache_dir=str(download_root()))
 
 
 def download() -> tuple[bool, str]:
@@ -100,7 +137,8 @@ def transcribe(data: bytes, lang: str | None = None) -> Result:
     if not installed():
         return Result.failure(E_ACTION_FAILED, "Local speech recognition needs the faster-whisper package (pip install faster-whisper).")
     if not model_present():
-        return Result.failure(E_ACTION_FAILED, "The local speech model is not downloaded yet. Open Settings, Voice, to download it.")
+        return Result.failure(E_ACTION_FAILED, f"The local speech model '{model_size()}' is not on this computer. While online, "
+                                               "run: python -m adhyaksh.prefetch --whisper")
     if not data or len(data) > MAX_BYTES:
         return Result.failure(E_ACTION_FAILED, "The recording is empty or too long.")
     try:

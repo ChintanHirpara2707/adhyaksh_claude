@@ -8,13 +8,14 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from adhyaksh import config, events, logging_setup, persona, responses
+from adhyaksh import config, events, logging_setup, persona, progress, responses
 from adhyaksh.chat import context, identity, router
 from adhyaksh.agent import native as agent_native
 from adhyaksh.llm import base as llm
 from adhyaksh.memory import store
 from adhyaksh.nlu import entities, factorized, frames, registry
 from adhyaksh.rag import answerer, sources
+from adhyaksh.llm import cache as llm_cache
 from adhyaksh.result import (E_BLOCKED, E_LOW_CONFIDENCE, E_NEEDS_CONFIRM, E_NO_API_KEY, Result)
 from adhyaksh.safety import confirm as confirm_store
 from adhyaksh.safety import policy
@@ -200,6 +201,41 @@ def _native_reply(res: dict, ctx: context.Context, text: str) -> _Reply:
     return _Reply(res.get("reply") or "I could not complete that.", "agent", 1.0, action="agent", extra=res.get("ui") or {})
 
 
+# Words that join two requests ("open notepad and tell me a joke"): such a request goes to the model when one is usable.
+_COMPOUND = re.compile(r"\b(and|then|also|plus|aur|phir|ane|pachi|pachhi)\b|और|फिर|અને|પછી", re.IGNORECASE)
+
+# Intents that are answers or questions rather than commands: a confident guess of these does not keep a request
+# away from the model.
+_NOT_COMMANDS = {"unknown", "knowledge_question", "out_of_scope", "doc_question", "greeting", "smalltalk"}
+
+
+def _handled_locally(text: str) -> bool:
+    """True when the rules or a confident intent model understand the request as a single command, so it runs here
+    without a language model round trip (fast, offline, private). Several steps, plain questions and uncertain
+    guesses still go to the model."""
+    if router.split_steps(text) or _looks_multi_step(text):
+        return False
+    rule = router.understand(text)
+    if rule is not None:
+        rest = text
+        for value in rule.slots.values():  # "and" inside a note's text or a fact is content, not a second request
+            if isinstance(value, str) and value.strip():
+                rest = rest.replace(value, " ")
+        return not _COMPOUND.search(rest)
+    if _is_general_question(text):
+        return False
+    try:
+        intent, conf, gap = registry.predict(text)
+    except Exception:
+        return False
+    if intent in _NOT_COMMANDS or _general_override(text, intent):
+        return False
+    if intent == "file_delete" and not router.has_delete_word(text):
+        return False
+    agree, _ = factorized.cross_check(text, intent)
+    return agree and conf >= config.get_float("confidence_threshold") and gap >= registry.MIN_GAP
+
+
 def _native_dispatch(text: str, ctx: context.Context, convo_id: int, lang: str, mode: str) -> _Reply | None:
     """Tool-calling agent first. None means the model is unavailable or unreachable: use the offline path."""
     res = agent_native.run(text, convo_id, lang, mode)
@@ -254,6 +290,7 @@ class _Reply:
         self.text, self.intent, self.conf, self.action = text, intent, conf, action
         self.confirmation, self.sources, self.suggest_mode = confirmation, sources or [], suggest_mode
         self.stream = None  # a generator of reply pieces, when the reply is streamed
+        self.question = ""  # a model's answer to this question is kept in the answer cache when the stream ends
 
 
 def _confirm_reply(res: Result, lang: str, ctx: context.Context, retry, intent: str, shown: str) -> _Reply:
@@ -286,50 +323,74 @@ def _need(ctx: context.Context, intent: str, need: str, slots: dict, question: s
     return _Reply(question, intent, action="clarify")
 
 
+SMALL_TURNS, SMALL_TURN_CHARS = 4, 300  # the small offline model sees the last 4 turns, each cut to 300 characters
+
+
+def _small_model_first() -> bool:
+    from adhyaksh.llm import ollama
+    names = llm.chain_names()
+    return bool(names) and names[0] == "ollama" and ollama.is_small()
+
+
 def _general_prompt(text: str, convo_id: int) -> str:
-    """System prompt, user's name, recent turns and the new question as one prompt."""
+    """System prompt, user's name, recent turns and the new question as one prompt. For the small offline model the
+    prompt is kept short (system part under 250 tokens, last 4 turns, trimmed) so it fits a 2048-token context."""
     name = identity.get_name()
-    parts = [llm.SYSTEM_PROMPT,
-             "When asked what you can do or which features you have, answer from this list only: " + persona.CAPABILITIES]
+    small = _small_model_first()
+    if small:
+        parts = [persona.SHORT_STYLE]
+    else:
+        parts = [llm.SYSTEM_PROMPT,
+                 "When asked what you can do or which features you have, answer from this list only: " + persona.CAPABILITIES]
     if name:
         parts.append(f"The user's name is {name}.")
-    turns = [m for m in context.history(convo_id)[:-1] if m["content"]][-8:]
+    keep, cut = (SMALL_TURNS, SMALL_TURN_CHARS) if small else (8, 600)
+    turns = [m for m in context.history(convo_id)[:-1] if m["content"]][-keep:]
     if turns:
         parts.append("Conversation so far:\n" + "\n".join(
-            f"{'User' if m['role'] == 'user' else 'Assistant'}: {m['content'][:600]}" for m in turns))
+            f"{'User' if m['role'] == 'user' else 'Assistant'}: {m['content'][:cut]}" for m in turns))
     parts.append(f"User: {text}\nAssistant:")
     return "\n\n".join(parts)
 
 
 def _llm_answer(text: str, convo_id: int, lang: str, intent: str) -> _Reply:
-    """General question answering: local or consented cloud model, then a Wikipedia lookup, then a search link."""
-    if not llm.is_local() and not config.get_bool("cloud_consent"):
-        return _Reply(_t("llm_blocked", lang, link=llm.search_link(text)), intent)
-    if llm.get_provider() is None:
-        return _wiki_or_link(text, lang, intent)
+    """General question answering: the provider chain (a running local model, or a consented cloud one), then the
+    offline answers when no provider can be used or every one of them failed."""
+    recent = None if llm._FRESH.get() else llm_cache.get_answer(text)  # Regenerate always asks again
+    if recent is not None:
+        return _Reply(recent, intent, action="cached")  # the same question a moment ago: answered at once
+    if not llm.available():
+        return _last_resort(text, lang, intent)
     if _STREAM.get():
-        streamed = llm.stream_ask(_general_prompt(text, convo_id), timeout=llm.ANSWER_TIMEOUT, max_tokens=llm.ANSWER_TOKENS)
+        r = _Reply("", intent, action="llm")
+        r.question = text
+
+        def offline() -> str:  # every provider failed before writing anything
+            r.action = "fallback"
+            return _last_resort(text, lang, intent).text
+
+        streamed = llm.stream_ask(_general_prompt(text, convo_id), timeout=llm.ANSWER_TIMEOUT, max_tokens=llm.ANSWER_TOKENS,
+                                  fallback=offline)
         if streamed.ok:
-            r = _Reply("", intent, action="llm")
             r.stream = streamed.data
             return r
     res = llm.ask(_general_prompt(text, convo_id), timeout=llm.ANSWER_TIMEOUT, max_tokens=llm.ANSWER_TOKENS)
     if res.ok:
         # A plain chat model has no tools: it must not claim to have done anything.
-        return _Reply(agent_native.guard_claims(res.data, []), intent, action="llm")
-    if res.error_code == E_NO_API_KEY:
-        return _wiki_or_link(text, lang, intent)
-    return _Reply(_t("error", lang, reason=res.message.rstrip(".")) + " " + llm.search_link(text), intent)
+        answer = agent_native.guard_claims(res.data, [])
+        llm_cache.put_answer(text, answer)
+        return _Reply(answer, intent, action="llm")
+    return _last_resort(text, lang, intent)  # every provider failed: never a dead end
 
 
-def _wiki_or_link(text: str, lang: str, intent: str) -> _Reply:
-    """No model is configured: with cloud consent try a free Wikipedia summary, else give a search link."""
-    if config.get_bool("cloud_consent"):
-        from adhyaksh.llm import wiki
-        extract = wiki.lookup(text, lang)
-        if extract:
-            return _Reply(extract, intent, action="wiki")
-    return _Reply(_t("llm_unavailable", lang, link=llm.search_link(text)), intent)
+def _last_resort(text: str, lang: str, intent: str) -> _Reply:
+    """No model answered: the answer cache, the offline FAQ, Wikipedia when online, then what to do next."""
+    from adhyaksh.llm import fallback
+    reply, source = fallback.answer(text, lang)
+    return _Reply(reply, intent, action={"cache": "cached", "faq": "faq", "wiki": "wiki"}.get(source, "no_model"))
+
+
+_wiki_or_link = _last_resort  # older name, kept for callers and tests
 
 
 # Requests to act on the computer that no tool covers: never hand these to a chat model.
@@ -426,6 +487,7 @@ def _vision_reply(text: str, slots: dict, ctx: context.Context, c: dict) -> _Rep
     if ctx.images and router._OCR.search(text or ""):
         return _ocr_reply(text, {}, ctx, c)
     if ctx.images:
+        progress.working("Finding objects in the image")
         res = features.analyze_image(ctx.images[0], text, ctx=c)
         if not res.ok:
             return _Reply("I could not analyse that image: " + res.message.rstrip(".") + ".", "vision_detect", action="vision")
@@ -455,6 +517,7 @@ def _vision_reply(text: str, slots: dict, ctx: context.Context, c: dict) -> _Rep
 
 def _ocr_reply(text: str, slots: dict, ctx: context.Context, c: dict) -> _Reply:
     """Read printed text from an attached image, or from the screen when asked."""
+    progress.working("Reading the text (OCR)")
     image, source = (ctx.images[0] if ctx.images else None), "image"
     if image is None and slots.get("screen"):
         shot = system.screenshot(ctx=c)
@@ -1037,8 +1100,9 @@ def _process(text: str, ctx: context.Context, convo_id: int, lang: str, mode: st
         # A question about a named document is answered from it, and a question about the models from the capability
         # text, on every path (before the agent and the notebook); neither is a file command.
         return _dispatch(fq.intent, text, fq.slots, ctx, convo_id, lang, mode=mode)
-    if agent_native.available():
-        fast = frames.command(text) if config.get("routing") == "local_first" else None
+    local_first = config.get("routing") == "local_first"
+    if agent_native.available() and not (local_first and _handled_locally(text)):
+        fast = frames.command(text) if local_first else None
         if fast is not None:
             # A complete, unambiguous single command: run it here, without a model round trip (faster, works
             # offline, and nothing is sent to a cloud model).
@@ -1113,6 +1177,7 @@ def _ingest_attachments(attachments: list[tuple[str, bytes]]) -> tuple[list[str]
     from adhyaksh.rag import loader
     ok, bad, names = [], [], []
     for name, data in attachments:
+        progress.working(f"Reading and indexing {name}")
         res = loader.ingest_bytes(name, data)
         if res.ok:
             ok.append(f"{res.data['filename']} ({res.data['chunks']} passages)")
@@ -1215,6 +1280,7 @@ def _handle_message(text: str, conversation_id: int, voice: bool, mode: str,
     ctx = context.get(conversation_id)
     ctx.images = images or None
     events.set_state("thinking")
+    progress.stage(progress.UNDERSTANDING)  # always before any answer text
     try:
         if images and not attachments:
             r = _vision_reply(text, {}, ctx, _ctx_for(text, "vision_detect"))
@@ -1245,6 +1311,7 @@ def _handle_message(text: str, conversation_id: int, voice: bool, mode: str,
     logging_setup.event("chat_message", intent=r.intent, confidence=round(r.conf, 3), action=r.action or "",
                         lang=lang, mode=mode, voice=voice, ms=round(ms, 1))
     context.save_message(conversation_id, "assistant", r.text, r.intent, r.conf, ms)
+    progress.final(ok=r.intent != "error", text=r.text[:200])
     result = {"reply": r.text, "intent": r.intent, "confidence": round(r.conf, 3), "action": r.action,
               "latency_ms": round(ms, 1), "confirmation": r.confirmation, "sources": r.sources,
               "lang": lang, "voice": voice, "mode": mode}
@@ -1264,6 +1331,8 @@ def _finish_stream(r: _Reply, conversation_id: int, lang: str, mode: str, voice:
     finally:
         text = "".join(parts).strip()
         guarded = agent_native.guard_claims(text, []) if text else _t("error", lang, reason="the language model gave no answer")
+        if text and r.action == "llm" and r.question and guarded == text:
+            llm_cache.put_answer(r.question, text)  # a real model answer (not the offline fallback) for next time
         if guarded != text:
             yield "\n\n" + guarded  # a plain chat model has no tools: correct any claim that it did something
         ms = (time.perf_counter() - t0) * 1000
@@ -1271,6 +1340,7 @@ def _finish_stream(r: _Reply, conversation_id: int, lang: str, mode: str, voice:
         logging_setup.event("chat_message", intent=r.intent, confidence=round(r.conf, 3), action=r.action or "",
                             lang=lang, mode=mode, voice=voice, ms=round(ms, 1), streamed=True)
         context.save_message(conversation_id, "assistant", guarded, r.intent, r.conf, ms)
+        progress.final(ok=bool(text), text=guarded[:200])
 
 
 # ---------------------------------------------------------------------------

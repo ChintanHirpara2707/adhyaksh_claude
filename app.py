@@ -15,6 +15,7 @@ st.set_page_config(page_title="ADHYAKSH", layout="wide", page_icon=str(_MARK) if
 def _boot() -> bool:
     logging_setup.setup()
     db.init()
+    shell.warm_up_offline_model()  # background thread: loads the offline model once so the first answer is fast
     return True
 
 

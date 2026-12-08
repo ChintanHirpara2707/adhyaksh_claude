@@ -159,14 +159,17 @@ def test_stream_ask_takes_the_fresh_choice_when_called(env, monkeypatch):
     monkeypatch.setattr(llm, "is_local", lambda: True)
 
     class P:
-        def stream(self, prompt, timeout, max_tokens, use_cache=True):
+        name = "fake"
+
+        def stream(self, prompt, timeout, max_tokens, use_cache=True, whole_on_failure=True):
             config_seen["use_cache"] = use_cache
             return iter(["x"])
-    monkeypatch.setattr(llm, "get_provider", lambda: P())
+    monkeypatch.setattr(llm, "providers", lambda: [P()])
     with llm.fresh():
-        llm.stream_ask("q")
+        gen = llm.stream_ask("q").data
+    list(gen)  # read after the block ended: the choice was taken when stream_ask was called
     assert config_seen["use_cache"] is False
-    llm.stream_ask("q")
+    list(llm.stream_ask("q").data)
     assert config_seen["use_cache"] is True
 
 

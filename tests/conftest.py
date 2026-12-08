@@ -84,3 +84,17 @@ def _no_keys(monkeypatch):
     """Every test starts without API keys, even if an earlier test stored one."""
     for var in KEY_VARS:
         monkeypatch.delenv(var, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_local_model(monkeypatch):
+    """Ollama on this computer is reachable through loopback, so the provider chain would find a real one: every test
+    starts with Ollama reported as not running (the online check is offline anyway: internet sockets are refused).
+    A test that needs either patches adhyaksh.llm.base._probe_ollama or _probe_online itself."""
+    from adhyaksh.llm import base as llm
+    monkeypatch.setattr(llm, "_probe_ollama", lambda: (False, ()))
+    from adhyaksh.llm import ollama
+    monkeypatch.setattr(ollama, "_WARM", {"started": True, "loaded": False})  # no warm-up thread in tests
+    llm.forget_reachability()
+    yield
+    llm.forget_reachability()

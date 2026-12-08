@@ -11,6 +11,14 @@ LABELS = {"ok": "OK", "optional": "Optional, not installed", "missing": "Missing
 ui.wide()
 ui.page_header("Health", "What is installed and working. Nothing on this page downloads anything or sends data online.")
 
+st.subheader("Review readiness")
+_ready = svc.readiness()
+(st.success if svc.readiness_ok(_ready) else st.warning)(
+    "Ready for the review: every required item passes." if svc.readiness_ok(_ready)
+    else "Not ready yet: run the fix shown for each required item that fails (also: python -m adhyaksh.doctor).")
+st.dataframe([{"Item": r["name"], "Result": r["result"], "Required": "yes" if r["required"] else "",
+               "Details": r["detail"], "Fix": r["fix"]} for r in _ready], hide_index=True, width="stretch")
+
 probe = st.checkbox("Check that Ollama is running (only if Ollama is the chosen provider)", value=True)
 rows = svc.checks(probe_ollama=probe)
 counts = svc.summary(rows)

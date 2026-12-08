@@ -37,7 +37,28 @@ def backups_dir() -> Path:
 
 
 def models_dir() -> Path:
+    """The app's own trained intent models (small joblib files written by training)."""
     return _ensure(Path(os.environ.get("ADHYAKSH_MODELS_DIR") or ROOT / "models"))
+
+
+def _user_models_dir() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share")
+    return Path(base) / "ADHYAKSH" / "models"
+
+
+def weights_dir() -> Path:
+    """Where downloaded model files (YOLO, whisper, embeddings) are written: ADHYAKSH_MODELS_DIR if set, else a folder
+    in the user profile (%LOCALAPPDATA%\\ADHYAKSH\\models). Never inside the project folder."""
+    env = os.environ.get("ADHYAKSH_MODELS_DIR")
+    return _ensure(Path(env) if env else _user_models_dir())
+
+
+def weights_dirs() -> list[Path]:
+    """Folders searched for downloaded model files, in order. With ADHYAKSH_MODELS_DIR set it is the only one;
+    otherwise the user-profile folder, then the project's models/ folder (read only, for files placed there before)."""
+    if os.environ.get("ADHYAKSH_MODELS_DIR"):
+        return [weights_dir()]
+    return [weights_dir(), ROOT / "models"]
 
 
 def default_workspace() -> Path:
@@ -95,14 +116,14 @@ DEFAULTS: dict[str, str] = {
     "tts_voice": "",  # preferred browser voice name; empty = best available for the language
     "voice_barge_in": "true",  # stop speaking when the user starts talking
     "wake_words": "adhyaksh, adhyaksha, adyaksh, hey assistant",  # extra wake words, comma separated
-    "llm_provider": "",
+    "llm_provider": "auto",  # auto: keyed cloud providers (with consent, when online), then Ollama, then offline answers
     "allowed_folders": json.dumps([str(default_workspace())]),
     "default_work_folder": str(default_workspace()),
     "app_allowlist": json.dumps(default_app_allowlist()),
     "embedding_model": "gemini-embedding-001",  # per Google docs, checked 2026-11-06; editable in Settings
     "groq_model": "llama-3.1-8b-instant",  # per Groq docs, checked 2026-11-06; editable in Settings
     "gemini_model": "gemini-3.5-flash-lite",  # per Google docs, checked 2026-11-06; editable in Settings
-    "ollama_model": "llama3.2:3b",  # local model name for the optional Ollama provider
+    "ollama_model": "llama3.2:1b",  # the offline model (Ollama): about 1.3 GB; keep it at 1.5 GB or less
     "openai_compat_url": "http://127.0.0.1:1234/v1",  # any OpenAI-compatible server; loopback counts as local
     "openai_compat_model": "",
     "llm_tool_mode": "auto",  # auto: native tool calls when the model supports them, else the JSON protocol
@@ -142,7 +163,7 @@ RULES: dict[str, tuple] = {
     "stt_engine": ("choice", {"browser", "local"}),
     "stt_model": ("choice", {"tiny", "base", "small"}),
     "tts_rate": ("float", 0.6, 1.6),
-    "llm_provider": ("choice", {"", "groq", "gemini", "ollama", "openai_compat"}),
+    "llm_provider": ("choice", {"", "auto", "groq", "gemini", "ollama", "openai_compat"}),
     "llm_tool_mode": ("choice", {"auto", "native", "json"}),
     "routing": ("choice", {"local_first", "llm_first"}),
     "llm_json_only_models": ("json", list),

@@ -5,6 +5,7 @@ import streamlit as st
 
 from adhyaksh.services import voice as svc
 from adhyaksh.ui import components as ui
+from adhyaksh.ui import thinking
 
 ui.chat_width()
 ui.page_header("Voice", "Speak a command. The orb shows what the assistant is doing.")
@@ -15,6 +16,9 @@ if svc.identity_get_name() is None:
 cid = svc.current_chat()  # the chat open in this server run, shared with Chat; None until the first message
 mode = st.session_state.get("mode", "cowork")
 native = bool(svc.engine_voice().get("running"))
+_stt_note = svc.stt_engine()[1]  # offline: local speech recognition is used, or what to install for it
+if _stt_note:
+    st.caption(_stt_note)
 
 
 @st.fragment(run_every=1)
@@ -84,16 +88,20 @@ if not native:
     if heard and heard.get("nonce") != st.session_state.get("voice_page_nonce") and not heard.get("setting"):
         st.session_state["voice_page_nonce"] = heard["nonce"]
         if heard.get("audio_b64"):
-            with st.spinner("Transcribing on this laptop"):
-                out = svc.handle_audio(heard["audio_b64"], heard.get("lang", "en-IN"), bool(heard.get("handsfree")),
-                                       bool(heard.get("wake")))
+            _box = st.empty()
+            out = thinking.run(lambda: svc.handle_audio(heard["audio_b64"], heard.get("lang", "en-IN"),
+                                                        bool(heard.get("handsfree")), bool(heard.get("wake"))),
+                               _box, label="Transcribing on this laptop")
+            _box.empty()
             heard["text"] = out.get("text") or ""
             if not heard["text"]:
                 st.session_state["voice_page_status"] = out.get("error") or "Yes? I am listening"
                 st.rerun()
         if heard.get("text"):
-            with st.spinner("Working"):
-                svc.handle_message(heard["text"], svc.ensure_chat(), voice=True, mode=mode)
+            _cid = svc.ensure_chat()
+            _box = st.empty()
+            thinking.run(lambda: svc.handle_message(heard["text"], _cid, voice=True, mode=mode), _box)
+            _box.empty()
             st.rerun()
 
 # Transcript

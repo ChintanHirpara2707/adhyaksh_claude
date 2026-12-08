@@ -73,3 +73,4 @@ voice_input = bridge.voice_input
 handle_audio = bridge.handle_audio
 confirm_prompt = speech.confirm_prompt
 stt_available = stt.available
+stt_engine = stt.engine

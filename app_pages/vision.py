@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw
 
 from adhyaksh.services import vision as svc
 from adhyaksh.ui import components as ui
+from adhyaksh.ui import thinking
 
 ui.wide()
 ui.page_header("Object Detection", "Detect objects in a camera snapshot or uploaded image.")
@@ -65,12 +66,15 @@ def render(key: str, file) -> None:
     if image_bytes is not None:
         new_key = f"{_cache_key(image_bytes)}:{conf}:{imgsz}:{model_choice}:{mode}:{'|'.join(open_classes)}"
         if ck is None or ck.get("key") != new_key:
-            if mode == "tiled":
-                detections = svc.detector_detect_tiled(image_bytes, conf=conf, imgsz=imgsz, model_choice=model_choice)
-            elif mode == "open":
-                detections = svc.detector_detect_open_vocab(image_bytes, open_classes, conf=min(conf, 0.3), imgsz=imgsz)
-            else:
-                detections = svc.detector_detect(image_bytes, conf=conf, imgsz=imgsz, model_choice=model_choice)
+            def _detect():
+                if mode == "tiled":
+                    return svc.detector_detect_tiled(image_bytes, conf=conf, imgsz=imgsz, model_choice=model_choice)
+                if mode == "open":
+                    return svc.detector_detect_open_vocab(image_bytes, open_classes, conf=min(conf, 0.3), imgsz=imgsz)
+                return svc.detector_detect(image_bytes, conf=conf, imgsz=imgsz, model_choice=model_choice)
+            _box = st.empty()  # detection runs in a background thread; the page shows the live thinking state
+            detections = thinking.run(_detect, _box, label="Finding objects in the image")
+            _box.empty()
             state[key] = {"key": new_key, "bytes": image_bytes, "detections": detections}
         else:
             detections = ck.get("detections")
@@ -95,7 +99,9 @@ def render(key: str, file) -> None:
     st.image(img, caption="Detected objects", width="stretch")
     st.markdown(svc.scene_describe(image_bytes, detections)["summary"])
     if read_text:
-        _ocr = svc.ocr_read(image_bytes)
+        _box = st.empty()
+        _ocr = thinking.run(lambda: svc.ocr_read(image_bytes), _box, label="Reading the text (OCR)")
+        _box.empty()
         if not _ocr.ok:
             st.info(_ocr.message)
         elif _ocr.data["text"].strip():

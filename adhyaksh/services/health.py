@@ -155,6 +155,17 @@ def checks(probe_ollama: bool = True) -> list[dict]:
     return package_checks() + model_checks() + service_checks(probe_ollama)
 
 
+def readiness() -> list[dict]:
+    """Review readiness (python -m adhyaksh.doctor), run from the console: PASS or FAIL with the fix for each item."""
+    from adhyaksh import doctor
+    return doctor.checks(in_console=True)
+
+
+def readiness_ok(rows: list[dict]) -> bool:
+    from adhyaksh import doctor
+    return doctor.ready(rows)
+
+
 def summary(rows: list[dict]) -> dict:
     out = {"ok": 0, "optional": 0, "missing": 0, "problem": 0}
     for r in rows:

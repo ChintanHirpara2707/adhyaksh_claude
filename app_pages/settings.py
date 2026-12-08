@@ -52,7 +52,8 @@ with st.form("llm"):
     key = st.text_input("API key", type="password", placeholder=svc.llm_mask(existing) if existing else "Not set")
     groq_model = st.text_input("Groq model", value=svc.get("groq_model"))
     gemini_model = st.text_input("Gemini model", value=svc.get("gemini_model"))
-    ollama_model = st.text_input("Ollama model (installed locally, e.g. llama3.2:3b)", value=svc.get("ollama_model"))
+    ollama_model = st.text_input("Offline model (Ollama). Default llama3.2:1b, about 1.3 GB; keep it at 1.5 GB or less",
+                                 value=svc.get("ollama_model"))
     compat_url = st.text_input("OpenAI-compatible base URL (a 127.0.0.1 address stays on this PC)", value=svc.get("openai_compat_url"))
     compat_model = st.text_input("OpenAI-compatible model name", value=svc.get("openai_compat_model"))
     _modes = ["auto", "native", "json"]

@@ -102,7 +102,7 @@ DEFAULTS: dict[str, str] = {
     "embedding_model": "gemini-embedding-001",  # per Google docs, checked 2026-11-06; editable in Settings
     "groq_model": "llama-3.1-8b-instant",  # per Groq docs, checked 2026-11-06; editable in Settings
     "gemini_model": "gemini-3.5-flash-lite",  # per Google docs, checked 2026-11-06; editable in Settings
-    "ollama_model": "llama3.2:3b",  # local model name for the optional Ollama provider
+    "ollama_model": "llama3.2:1b",  # the offline model (Ollama): about 1.3 GB; keep it at 1.5 GB or less
     "openai_compat_url": "http://127.0.0.1:1234/v1",  # any OpenAI-compatible server; loopback counts as local
     "openai_compat_model": "",
     "llm_tool_mode": "auto",  # auto: native tool calls when the model supports them, else the JSON protocol

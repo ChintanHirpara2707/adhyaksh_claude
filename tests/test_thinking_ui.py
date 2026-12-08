@@ -95,3 +95,14 @@ def test_an_empty_answer_never_leaves_an_empty_bubble():
     box = Box()
     assert thinking.stream(iter([]), box) == ""
     assert box.shown[-1] and "No answer arrived" in box.shown[-1]
+
+
+def test_vision_page_renders():
+    from pathlib import Path
+
+    from streamlit.testing.v1 import AppTest
+
+    from tests.helpers import fresh_env
+    fresh_env()
+    at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app_pages" / "vision.py"), default_timeout=60).run()
+    assert not at.exception

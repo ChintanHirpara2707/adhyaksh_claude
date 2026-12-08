@@ -4,6 +4,7 @@ import streamlit as st
 
 from adhyaksh.services import settings as svc
 from adhyaksh.ui import components as ui
+from adhyaksh.ui import thinking
 
 ui.page_header("Settings", "Folders, models, language model access, applications and your data.")
 st.caption(f"Version {svc.version}. Data folder: {svc.data_dir()}. Database schema {svc.db_schema_version()}.")
@@ -130,8 +131,9 @@ if svc.get("stt_engine") == "local":
         st.warning("Local speech recognition needs `pip install faster-whisper` (about 140 MB). The browser engine is used until then.")
     elif not svc.stt_model_present():
         if st.button(f"Download the '{svc.stt_model_size()}' speech model ({svc.SIZES[svc.stt_model_size()].split(',')[0]})"):
-            with st.spinner("Working"):
-                _ok, _msg = svc.stt_download()
+            _box = st.empty()
+            _ok, _msg = thinking.run(svc.stt_download, _box, label="Downloading the speech model")
+            _box.empty()
             (st.success if _ok else st.error)(_msg)
     else:
         st.caption(f"Local speech model '{svc.stt_model_size()}' is ready. Audio never leaves this laptop.")
@@ -167,8 +169,9 @@ if not svc.embedder_installed():
     st.info("Optional: run `pip install fastembed` (about 28 MB) to enable local embeddings.")
 elif not svc.embedder_model_present():
     if st.button("Download the local embedding model (about 240 MB, one time)"):
-        with st.spinner("Working"):
-            _ok, _msg = svc.embedder_download()
+        _box = st.empty()
+        _ok, _msg = thinking.run(svc.embedder_download, _box, label="Downloading the embedding model")
+        _box.empty()
         (st.success if _ok else st.error)(_msg)
 else:
     _use = st.checkbox("Use local embeddings for document search", value=svc.get("embeddings_local") != "off")

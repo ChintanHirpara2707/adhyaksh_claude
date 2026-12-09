@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from adhyaksh import config, events, logging_setup, persona, progress, responses
-from adhyaksh.chat import context, identity, router
+from adhyaksh.chat import context, identity, router, titles
 from adhyaksh.agent import native as agent_native
 from adhyaksh.llm import base as llm
 from adhyaksh.memory import store
@@ -1311,6 +1311,7 @@ def _handle_message(text: str, conversation_id: int, voice: bool, mode: str,
     logging_setup.event("chat_message", intent=r.intent, confidence=round(r.conf, 3), action=r.action or "",
                         lang=lang, mode=mode, voice=voice, ms=round(ms, 1))
     context.save_message(conversation_id, "assistant", r.text, r.intent, r.conf, ms)
+    _name_conversation(conversation_id)
     progress.final(ok=r.intent != "error", text=r.text[:200])
     result = {"reply": r.text, "intent": r.intent, "confidence": round(r.conf, 3), "action": r.action,
               "latency_ms": round(ms, 1), "confirmation": r.confirmation, "sources": r.sources,
@@ -1319,6 +1320,14 @@ def _handle_message(text: str, conversation_id: int, voice: bool, mode: str,
         result["suggest_mode"] = r.suggest_mode
     result.update(r.extra)
     return Result.success(result)
+
+
+def _name_conversation(conversation_id: int) -> None:
+    """After a reply: give a still-unnamed conversation its topic title (rules now, a tiny model call in the background)."""
+    try:
+        titles.auto_title(conversation_id)
+    except Exception:
+        logging_setup.event("title_failed", logging.WARNING)
 
 
 def _finish_stream(r: _Reply, conversation_id: int, lang: str, mode: str, voice: bool, t0: float):
@@ -1340,6 +1349,7 @@ def _finish_stream(r: _Reply, conversation_id: int, lang: str, mode: str, voice:
         logging_setup.event("chat_message", intent=r.intent, confidence=round(r.conf, 3), action=r.action or "",
                             lang=lang, mode=mode, voice=voice, ms=round(ms, 1), streamed=True)
         context.save_message(conversation_id, "assistant", guarded, r.intent, r.conf, ms)
+        _name_conversation(conversation_id)
         progress.final(ok=bool(text), text=guarded[:200])
 
 

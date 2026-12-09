@@ -126,17 +126,16 @@ def save_intent_correction(message_id: int, correct_intent: str, note: str = "")
 
 # ---- conversations (Chat sidebar) -------------------------------------------------------------------------------------
 DEFAULT_TITLE = "Chat"  # the title every new conversation gets; shown as its first message until renamed
-TITLE_CHARS = 48
 
 
 def _title(row: dict) -> str:
+    """The stored title (a long old one is shortened by the topic rule, no model), else the topic of the first message."""
+    from adhyaksh.chat import titles
     stored = (row.get("title") or "").strip()
     if stored and stored != DEFAULT_TITLE:
-        return stored
+        return titles.shorten(stored)
     first = " ".join((row.get("first") or "").split())
-    if not first:
-        return "New chat"
-    return first if len(first) <= TITLE_CHARS else first[:TITLE_CHARS - 1].rstrip() + "..."
+    return titles.topic_title(first) if first else "New chat"
 
 
 def conversations_list(query: str = "", limit: int = 50, keep: int | None = None) -> list[dict]:

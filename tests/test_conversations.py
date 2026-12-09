@@ -33,7 +33,7 @@ def test_list_is_newest_first_titled_by_the_first_message(env):
     b = _convo("what is 12 * 7", "84")
     rows = svc.conversations_list()
     assert [r["id"] for r in rows] == [b, a]
-    assert rows[0]["title"] == "what is 12 * 7" and rows[0]["count"] == 2
+    assert rows[0]["title"] == "What is 12 * 7" and rows[1]["title"] == "Plan trip Goa" and rows[0]["count"] == 2
     context.save_message(a, "user", "and hotels?")  # new activity moves a conversation to the top
     assert svc.conversations_list()[0]["id"] == a
 
@@ -41,7 +41,7 @@ def test_list_is_newest_first_titled_by_the_first_message(env):
 def test_long_first_messages_are_shortened(env):
     _convo("x" * 200)
     t = svc.conversations_list()[0]["title"]
-    assert len(t) <= svc.TITLE_CHARS + 2 and t.endswith("...")
+    assert len(t.split()) <= 5 and len(t) < 60
 
 
 def test_empty_conversations_are_hidden_except_the_open_one(env):
@@ -101,8 +101,8 @@ def test_sidebar_lists_conversations_and_opens_one(env):
     b = _convo("what is 12 * 7", "84")
     at = _page(b)
     assert not at.exception
-    assert "New chat" in _sidebar_labels(at) and "plan my trip to Goa" in _sidebar_labels(at)
-    next(x for x in at.sidebar.button if x.label == "plan my trip to Goa").click().run()
+    assert "New chat" in _sidebar_labels(at) and "Plan trip Goa" in _sidebar_labels(at)
+    next(x for x in at.sidebar.button if x.label == "Plan trip Goa").click().run()
     assert current_chat() == a and any("Sure, when?" in m.value for m in at.markdown)
 
 
@@ -112,7 +112,7 @@ def test_sidebar_search_filters_the_list(env):
     at = _page(b)
     at.sidebar.text_input(key="conv_search").input("goa").run()
     labels = _sidebar_labels(at)
-    assert "plan my trip to Goa" in labels and "what is 12 * 7" not in labels
+    assert "Plan trip Goa" in labels and "What is 12 * 7" not in labels
 
 
 def test_new_chat_opens_an_empty_conversation(env):

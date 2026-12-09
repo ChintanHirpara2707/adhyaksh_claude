@@ -44,6 +44,6 @@ Branch fix-audit (2026-11-28, merged into main): file questions answer from the 
 Branch models-capabilities (merged into main, PR 3): capabilities list the models used; model questions answer from it.
 Branch review-ready (2026-12-08, merged into main, PR 4): provider chain `auto` (cloud, Ollama llama3.2:1b, cache, FAQ), thinking bubble with stages and Stop, first-token deadline, `python -m adhyaksh.doctor`, `prefetch`, `setup_offline.bat`.
 Offline demo steps and airplane-mode checklist: docs/OFFLINE.md; tests/test_no_network.py refuses every socket.
-Evals (measured 2026-12-08 on review-ready): regression 398/399, real 237/238, NLU 38/38 polarity, 51/51 slots, 29/29 negation (must stay at 100% polarity and negation); full suite 1312 passed, 2 skipped.
+Evals (measured 2026-12-09 on final-polish): regression 398/399, real 237/238, NLU 38/38 polarity, 51/51 slots, 29/29 negation (must stay at 100% polarity and negation); full suite 1366 passed, 2 skipped.
 
 Details (read only when needed): docs/PROJECT_NOTES.md, FILES.md, CONFIG.md, DATABASE.md, TESTS.md, ROADMAP.md, UPGRADE_LOG.md, JARVIS_PLAN.md.

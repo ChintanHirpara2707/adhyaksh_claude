@@ -119,8 +119,8 @@ input,textarea,[data-baseweb="input"],[data-baseweb="textarea"],[data-baseweb="s
 [data-testid="stBaseButton-primary"] *{{color:var(--on-accent)!important}}
 .stButton>button[data-testid="stBaseButton-tertiary"]{{background:transparent;border:none;color:var(--muted);padding:.2rem .5rem}}
 .stButton>button[data-testid="stBaseButton-tertiary"]:hover{{background:var(--subtle);color:var(--text)}}
-[data-testid="stSidebar"] .adhy-conv-group{{color:var(--muted);font-size:.7rem;font-weight:500;margin:.55rem 0 .1rem .5rem;
- padding:0;line-height:1.2}}
+[data-testid="stSidebar"] .adhy-conv-group{{display:block;color:var(--muted);font-size:.7rem;font-weight:500;margin:0;
+ padding:.55rem 0 .15rem .5rem;line-height:1.3}}
 [data-testid="stSidebar"] .st-key-convlist{{scrollbar-width:thin}}
 [data-testid="stSidebar"] [class*="st-key-convrow_"]{{gap:0;border-radius:var(--radius)}}
 [data-testid="stSidebar"] [class*="st-key-convrow_"]:hover{{background:var(--subtle)}}

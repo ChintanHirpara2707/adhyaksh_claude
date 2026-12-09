@@ -48,7 +48,7 @@ def test_a_new_server_run_opens_an_empty_new_chat_and_stores_nothing(env):
     assert not at.exception and at.pills, "the greeting and examples of a new chat"
     assert not any("an old answer" in m.value for m in at.markdown)
     assert svc.current_chat() is None and _count_conversations() == before, "no row until the first message"
-    assert "an old question" in [b.label for b in at.sidebar.button], "old chats stay in the sidebar"
+    assert "Old question" in [b.label for b in at.sidebar.button], "old chats stay in the sidebar"
 
 
 def test_the_first_message_creates_the_chat(env):
@@ -95,7 +95,7 @@ def test_opening_a_conversation_scrolls_to_its_latest_message(env):
     context.save_message(old, "assistant", "an old answer")
     at = _session()
     assert not [h for h in at.get("html") if "adhy-chat-end" in h.proto.body and "scrollIntoView" in h.proto.body]
-    next(b for b in at.sidebar.button if b.label == "an old question").click().run()
+    next(b for b in at.sidebar.button if b.label == "Old question").click().run()
     scripts = [h for h in at.get("html") if "adhy-chat-end" in h.proto.body and "scrollIntoView" in h.proto.body]
     assert len(scripts) == 1 and any('id="adhy-chat-end"' in m.value for m in at.markdown)
     at.run()  # an ordinary rerun afterwards does not scroll again

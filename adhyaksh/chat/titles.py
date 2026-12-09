@@ -15,6 +15,7 @@ import unicodedata
 from adhyaksh import db
 
 MAX_WORDS = 5
+BACKGROUND = True  # tests switch the model call off (tests/conftest.py)
 DEFAULT_TITLES = ("", "Chat", "New chat")  # titles a conversation has until it is named
 
 _LEAD = [
@@ -184,7 +185,7 @@ def _refine(conversation_id: int, rule_title: str, question: str, answer: str) -
         pass  # the rule title stays
 
 
-def auto_title(conversation_id: int, background: bool = True) -> str:
+def auto_title(conversation_id: int, background: bool | None = None) -> str:
     """After the first reply: name a still-unnamed conversation by its topic. Returns the title set ("" if none)."""
     row = db.query_one("SELECT title FROM conversations WHERE id = ?", (int(conversation_id),))
     if not row or (row["title"] or "").strip() not in DEFAULT_TITLES:
@@ -195,7 +196,7 @@ def auto_title(conversation_id: int, background: bool = True) -> str:
     title = _topic_name(conversation_id) or topic_title(question)
     if not _set_if(conversation_id, title, DEFAULT_TITLES):
         return ""
-    if background and not _topic_name(conversation_id):
+    if (BACKGROUND if background is None else background) and not _topic_name(conversation_id):
         threading.Thread(target=_refine, args=(conversation_id, title, question, answer), daemon=True,
                          name="adhyaksh-title").start()
     return title

@@ -118,6 +118,7 @@ def _model_ready(monkeypatch, answer, local=False, loaded=True):
 def test_the_model_improves_the_title_in_the_background(monkeypatch):
     from adhyaksh.result import Result
     fresh_env()
+    monkeypatch.setattr(titles, "BACKGROUND", True)
     calls = _model_ready(monkeypatch, Result.success('"Volume control"'))
     cid = _chat("please increase the volume")
     assert titles.auto_title(cid) == "Increase volume"  # returns at once with the rule title

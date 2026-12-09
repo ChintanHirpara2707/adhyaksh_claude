@@ -56,7 +56,7 @@ with st.session_state.get("page_sidebar") or st.sidebar:
     if not _convs:
         st.caption("No conversation matches." if _q.strip() else "No conversations yet.")
     _action = st.session_state.get("conv_action") or (None, None)
-    with st.container(height=360, border=False, gap=None, key="convlist"):
+    with st.container(height=260, border=False, gap="xxsmall", key="convlist"):
         for _group, _rows in svc.group_conversations(_convs):
             st.markdown(f'<p class="adhy-conv-group">{_group}</p>', unsafe_allow_html=True)
             for _c in _rows:

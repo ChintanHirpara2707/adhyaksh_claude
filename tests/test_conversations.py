@@ -125,7 +125,7 @@ def test_new_chat_opens_an_empty_conversation(env):
 def test_rename_from_the_row_menu(env):
     b = _convo("hello", "Hello.")
     at = _page(b)
-    at.get_by_key("convmenu_%d" % b).set_value("Rename").run()
+    at.get_by_key("convren_%d" % b).click().run()
     form_input = next(t for t in at.sidebar.text_input if t.label == "New name")
     form_input.input("Greetings")
     next(x for x in at.sidebar.button if x.label == "Save").click().run()  # typed and submitted together
@@ -136,10 +136,30 @@ def test_delete_asks_first_and_moves_to_another_conversation(env):
     a = _convo("first chat", "ok")
     b = _convo("second chat", "ok")
     at = _page(b)
-    at.get_by_key("convmenu_%d" % b).set_value("Delete").run()
+    at.get_by_key("convdelask_%d" % b).click().run()
     assert svc.conversation_exists(b), "nothing is deleted before the second click"
     next(x for x in at.sidebar.button if x.label == "Cancel").click().run()
     assert svc.conversation_exists(b)
-    at.get_by_key("convmenu_%d" % b).set_value("Delete").run()
-    next(x for x in at.sidebar.button if x.label == "Delete").click().run()
+    at.get_by_key("convdelask_%d" % b).click().run()
+    at.get_by_key("convdel_%d" % b).click().run()
     assert not svc.conversation_exists(b) and current_chat() == a
+
+
+def test_conversations_are_grouped_by_day():
+    from datetime import datetime, timedelta
+    now = datetime.now().astimezone().replace(hour=12, minute=0, second=0, microsecond=0)
+
+    def at(days):
+        return {"id": days, "title": f"t{days}", "updated_at": (now - timedelta(days=days, hours=1)).isoformat()}
+    groups = svc.group_conversations([at(0), at(1), at(3), at(7), at(8), at(40)], now=now)
+    assert [g for g, _ in groups] == ["Today", "Yesterday", "Previous 7 days", "Older"]
+    assert [[c["id"] for c in rows] for _, rows in groups] == [[0], [1], [3, 7], [8, 40]]
+    assert svc.group_conversations([at(40)], now=now)[0][0] == "Older"  # empty groups are left out
+    assert svc.group_conversations([], now=now) == []
+    assert svc.group_conversations([{"id": 1, "title": "x", "updated_at": "bad"}], now=now)[0][0] == "Older"
+
+
+def test_sidebar_shows_group_headings(env):
+    _convo("hello", "Hello.")
+    at = _page(current_chat() or 0)
+    assert any("adhy-conv-group" in m.value and "Today" in m.value for m in at.sidebar.markdown)

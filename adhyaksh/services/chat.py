@@ -160,6 +160,26 @@ def conversations_list(query: str = "", limit: int = 50, keep: int | None = None
     return [{"id": r["id"], "title": _title(r), "updated_at": r["updated_at"], "count": r["count"]} for r in rows]
 
 
+GROUPS = ("Today", "Yesterday", "Previous 7 days", "Older")
+
+
+def group_conversations(convs: list[dict], now=None) -> list[tuple[str, list[dict]]]:
+    """Conversations (newest first) under Today, Yesterday, Previous 7 days and Older, by local calendar day of
+    `updated_at` (UTC text). Empty groups are left out and the order inside a group is kept."""
+    from datetime import datetime
+    now = (now or datetime.now().astimezone()).astimezone()
+    today = now.date()
+    buckets: dict[str, list[dict]] = {g: [] for g in GROUPS}
+    for c in convs:
+        try:
+            day = datetime.fromisoformat(c["updated_at"]).astimezone().date()
+            age = (today - day).days
+        except (KeyError, TypeError, ValueError):
+            age = 99
+        buckets[GROUPS[0] if age <= 0 else GROUPS[1] if age == 1 else GROUPS[2] if age <= 7 else GROUPS[3]].append(c)
+    return [(g, buckets[g]) for g in GROUPS if buckets[g]]
+
+
 def conversation_title(conversation_id: int) -> str:
     row = db.query_one("SELECT c.title, (SELECT content FROM messages f WHERE f.conversation_id = c.id AND f.role = 'user'"
                        " ORDER BY f.id LIMIT 1) AS first FROM conversations c WHERE c.id = ?", (int(conversation_id),))

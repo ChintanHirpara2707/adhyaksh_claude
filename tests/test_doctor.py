@@ -55,3 +55,36 @@ def test_a_big_offline_model_is_flagged(monkeypatch):
     config.set_value("ollama_model", "llama3.2:3b")
     rows = _by_name(doctor.checks(in_console=True))
     assert not rows["Offline model size"]["ok"] and "llama3.2:1b" in rows["Offline model size"]["fix"]
+
+
+def test_ollama_is_optional_when_a_cloud_key_and_consent_are_on(monkeypatch):
+    fresh_env()
+    monkeypatch.setenv("GROQ_API_KEY", "test-key-not-real-0123456789")
+    config.set_value("cloud_consent", "true")
+    rows = _by_name(doctor.checks(in_console=True))
+    assert not rows["Ollama running"]["required"] and not rows["Offline model llama3.2:1b"]["required"]
+    assert rows["Cloud consent"]["ok"]
+
+
+def test_ollama_is_optional_when_the_provider_is_not_ollama(monkeypatch):
+    fresh_env()
+    config.set_value("llm_provider", "groq")
+    assert not _by_name(doctor.checks(in_console=True))["Ollama running"]["required"]
+
+
+def test_ollama_is_required_with_auto_and_no_cloud(monkeypatch):
+    fresh_env()
+    assert _by_name(doctor.checks(in_console=True))["Ollama running"]["required"]
+    monkeypatch.setenv("GROQ_API_KEY", "test-key-not-real-0123456789")  # key but no consent: cloud is unusable
+    assert _by_name(doctor.checks(in_console=True))["Ollama running"]["required"]
+
+
+def test_cloud_consent_line(monkeypatch):
+    fresh_env()
+    row = _by_name(doctor.checks(in_console=True))["Cloud consent"]
+    assert row["ok"] and "private" in row["detail"]  # no key, consent off: nothing to fix
+    monkeypatch.setenv("GROQ_API_KEY", "test-key-not-real-0123456789")
+    row = _by_name(doctor.checks(in_console=True))["Cloud consent"]
+    assert not row["ok"] and row["fix"] == "Settings, turn on cloud use"
+    config.set_value("cloud_consent", "true")
+    assert _by_name(doctor.checks(in_console=True))["Cloud consent"]["ok"]

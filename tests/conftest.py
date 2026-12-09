@@ -98,3 +98,10 @@ def _no_local_model(monkeypatch):
     llm.forget_reachability()
     yield
     llm.forget_reachability()
+
+
+@pytest.fixture(autouse=True)
+def _no_title_thread(monkeypatch):
+    """The model call that improves a conversation title runs in a thread: not in tests (it would race the database)."""
+    from adhyaksh.chat import titles
+    monkeypatch.setattr(titles, "BACKGROUND", False)

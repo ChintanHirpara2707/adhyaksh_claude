@@ -73,20 +73,45 @@ def _keys() -> list[dict]:
     return rows
 
 
+def _any_key() -> bool:
+    from adhyaksh.llm import base
+    return any(base.api_key(n) for n in ("groq", "gemini", "openai_compat"))
+
+
+def _ollama_required() -> bool:
+    """The offline model is required unless a cloud provider can answer instead: a key with cloud use on, or a chosen
+    provider that is not Ollama (and not "auto", which falls back to Ollama)."""
+    from adhyaksh.llm import base
+    if _any_key() and config.get_bool("cloud_consent"):
+        return False
+    return base.chosen() in ("ollama", base.AUTO)
+
+
+def _consent() -> dict:
+    on = config.get_bool("cloud_consent")
+    if on:
+        return _row("Cloud consent", True, "on (cloud providers with a key may be used)")
+    if _any_key():
+        return _row("Cloud consent", False, "off, but a cloud key is present so it is never used",
+                    "Settings, turn on cloud use")
+    return _row("Cloud consent", True, "off (private mode; no cloud key is set)")
+
+
 def _ollama() -> list[dict]:
     from adhyaksh.llm import base, ollama
+    need = _ollama_required()
     status = base.ollama_status(refresh=True)
     model = ollama.model_name()
     running = _row("Ollama running", status["running"], "running on 127.0.0.1:11434" if status["running"] else "not running",
-                   "setup_offline.bat  (or start the Ollama app)", required=True)
+                   "setup_offline.bat  (or start the Ollama app)", required=need)
     pulled = ollama.is_pulled(status["models"], model)
     model_row = _row(f"Offline model {model}", pulled, f"downloaded ({ollama.download_size(model)})" if pulled else
                      ("not downloaded" if status["running"] else "unknown: Ollama is not running"),
-                     f"ollama pull {model}  (or setup_offline.bat)", required=True)
+                     f"ollama pull {model}  (or setup_offline.bat)", required=need)
     rows = [running, model_row]
     if ollama.too_big(model):
         rows.append(_row("Offline model size", False, f"{model} is {ollama.download_size(model)}; the limit is 1.5 GB",
-                         "Settings, Language model: set the offline model to llama3.2:1b", required=True))
+                         "Settings, Language model: set the offline model to llama3.2:1b", required=need))
     return rows
 
 
@@ -137,6 +162,7 @@ def checks(in_console: bool = False) -> list[dict]:
     """Every readiness item in display order. in_console: run from the app itself (port 8501 is ours)."""
     rows = [_intent_models(), _database(), _work_folder(), _internet()]
     rows += _keys()
+    rows.append(_consent())
     rows += _ollama()
     rows += _model_files()
     rows += [_microphone(), _port(in_console)]

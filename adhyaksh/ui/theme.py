@@ -119,14 +119,27 @@ input,textarea,[data-baseweb="input"],[data-baseweb="textarea"],[data-baseweb="s
 [data-testid="stBaseButton-primary"] *{{color:var(--on-accent)!important}}
 .stButton>button[data-testid="stBaseButton-tertiary"]{{background:transparent;border:none;color:var(--muted);padding:.2rem .5rem}}
 .stButton>button[data-testid="stBaseButton-tertiary"]:hover{{background:var(--subtle);color:var(--text)}}
+[data-testid="stSidebar"] .adhy-conv-group{{display:block;color:var(--muted);font-size:.7rem;font-weight:500;margin:0;
+ padding:.55rem 0 .15rem .5rem;line-height:1.3}}
+[data-testid="stSidebar"] .st-key-convlist{{scrollbar-width:thin}}
+[data-testid="stSidebar"] [class*="st-key-convrow_"]{{gap:0;border-radius:var(--radius)}}
+[data-testid="stSidebar"] [class*="st-key-convrow_"]:hover{{background:var(--subtle)}}
 [data-testid="stSidebar"] [class*="st-key-convrow_"] [data-testid="stButton"] button{{width:100%;justify-content:flex-start;
- padding:.3rem .6rem;min-height:2rem;border-color:transparent;background:transparent;color:var(--text)}}
+ padding:.2rem .5rem;min-height:1.7rem;border-color:transparent;background:transparent;color:var(--text);font-size:.84rem}}
 [data-testid="stSidebar"] [class*="st-key-convrow_"] [data-testid="stButton"] button>div{{width:100%;justify-content:flex-start;
  text-align:left;overflow:hidden}}
 [data-testid="stSidebar"] [class*="st-key-convrow_"] [data-testid="stButton"] button p{{white-space:nowrap;overflow:hidden;
- text-overflow:ellipsis}}
+ text-overflow:ellipsis;font-size:.84rem}}
 [data-testid="stSidebar"] [class*="st-key-convrow_"] [data-testid="stButton"] button[kind="secondary"]{{background:var(--subtle)}}
-[data-testid="stSidebar"] [class*="st-key-convrow_"] [data-testid="stButton"] button:hover{{background:var(--subtle)}}
+[data-testid="stSidebar"] [class*="st-key-convrow_"] [data-testid="stButton"] button:hover{{background:transparent}}
+[data-testid="stSidebar"] [class*="st-key-convrow_"] [data-testid="stPopover"]{{width:auto;flex:0 0 auto;opacity:0;transition:opacity .12s}}
+[data-testid="stSidebar"] [class*="st-key-convrow_"]:hover [data-testid="stPopover"],
+[data-testid="stSidebar"] [class*="st-key-convrow_"] [data-testid="stPopover"]:focus-within{{opacity:1}}
+[data-testid="stSidebar"] [class*="st-key-convrow_"] [data-testid="stPopover"] button{{padding:.1rem .25rem;min-height:1.6rem;
+ border:none;background:transparent;color:var(--muted)}}
+[data-testid="stSidebar"] [class*="st-key-convrow_"] [data-testid="stPopover"] button>div:last-child{{display:none}}
+[data-testid="stSidebar"] [class*="st-key-convconfirm_"]{{padding:.3rem .5rem;font-size:.82rem;background:var(--subtle);
+ border-radius:var(--radius)}}
 .st-key-voice_speaker{{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}}
 [class*="st-key-actions_"]{{opacity:.55;transition:opacity .15s;margin-top:-.4rem}}
 [class*="st-key-actions_"]:hover,[class*="st-key-actions_"]:focus-within{{opacity:1}}

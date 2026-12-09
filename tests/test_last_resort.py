@@ -120,3 +120,11 @@ def test_a_too_big_offline_model_is_named_in_the_message():
     config.set_value("ollama_model", "llama3.2:3b")
     text = fallback.no_model_message("hi")
     assert "llama3.2:1b" in text and "1.5 GB" in text and fallback.SETUP_HINT in text
+
+
+def test_a_cloud_key_without_consent_says_to_turn_on_cloud_use(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key-not-real-0123456789")
+    text = fallback.no_model_message("hi")
+    assert "Turn on cloud use in Settings to use your Groq key" in text and fallback.SETUP_HINT not in text
+    config.set_value("cloud_consent", "true")  # consent given: the usual offline advice again
+    assert "Turn on cloud use" not in fallback.no_model_message("hi")

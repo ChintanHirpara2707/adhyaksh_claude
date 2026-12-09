@@ -63,6 +63,12 @@ def no_model_message(question: str) -> str:
     """One clear line: what happened, what to do, and a search link."""
     from adhyaksh.llm import base, ollama
     link = base.search_link(question)
+    keyed = [t for n, t in (("groq", "Groq"), ("gemini", "Gemini"), ("openai_compat", "OpenAI-compatible"))
+             if base.api_key(n)]
+    if keyed and not config.get_bool("cloud_consent"):
+        names = "/".join(keyed)
+        return (f"I cannot answer that right now: cloud use is off. Turn on cloud use in Settings to use your {names} key. "
+                f"Meanwhile you can search the web: {link}")
     status = base.ollama_status()
     if status["running"] and not ollama.is_pulled(status["models"]):
         what = f"the offline model {ollama.model_name()} is not downloaded yet"

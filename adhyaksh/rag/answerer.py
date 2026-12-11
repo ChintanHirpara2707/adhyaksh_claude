@@ -29,6 +29,27 @@ def _threshold(method: str) -> float:
     return config.get_float("doc_min_score_embed") if method in ("local", "gemini") else config.get_float("doc_min_score")
 
 
+RELATIVE_FLOOR = {"tfidf": 0.04, "local": 0.25, "gemini": 0.25}  # lowest top score the relative rule accepts, per method
+RELATIVE_FACTOR = 2.0  # ... and the top score must be this many times the second best (or the second is 0)
+
+
+def relevant(hits: list[dict]) -> list[dict]:
+    """The hits that answer the question: those at or above the method's minimum score, or, when none is, the single
+    top hit if it clearly stands out (at least RELATIVE_FLOOR and at least twice the second best, or the second is 0).
+    A long table chunk scores low in TF-IDF but is still the only one that matches."""
+    if not hits:
+        return []
+    good = [h for h in hits if h["score"] >= _threshold(h.get("method", "tfidf"))]
+    if good:
+        return good
+    ordered = sorted(hits, key=lambda h: h["score"], reverse=True)
+    top = ordered[0]
+    second = ordered[1]["score"] if len(ordered) > 1 else 0.0
+    if top["score"] >= RELATIVE_FLOOR.get(top.get("method", "tfidf"), 0.04) and (second == 0 or top["score"] >= RELATIVE_FACTOR * second):
+        return [top]
+    return []
+
+
 def _source_lines(sources: list[dict]) -> str:
     return "Sources:\n" + "\n".join(f"[{s['n']}] {s['file']} > {s['location']}" if s["location"] else f"[{s['n']}] {s['file']}"
                                     for s in sources)
@@ -50,7 +71,7 @@ def answer(question: str, notebook_id: int | None = None) -> Result:
     from adhyaksh import progress
     progress.stage(progress.SEARCHING)
     hits = retriever.retrieve(question, notebook_id=notebook_id)
-    good = [h for h in hits if h["score"] >= _threshold(h.get("method", "tfidf"))]
+    good = relevant(hits)
     if not good:
         near = [h for h in hits if h["score"] > 0][:3]
         closest = [{"n": i + 1, "file": h["filename"], "location": h["location"], "score": round(h["score"], 3),

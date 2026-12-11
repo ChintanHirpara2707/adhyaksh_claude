@@ -171,5 +171,14 @@ def test_weak_passages_are_shown_when_nothing_else_answers(tmp_path, monkeypatch
                         lambda text, *a, **k: engine._Reply("Not found in your workspace files or documents.", "knowledge_question"))
     monkeypatch.setattr(engine.registry, "predict", lambda t: ("knowledge_question", 0.99, 0.9))  # no trained model here
     monkeypatch.setattr(engine.factorized, "cross_check", lambda t, i: (True, ""))
+    from adhyaksh.rag import retriever
+    real = retriever.retrieve
+
+    def weak(q, k=4, notebook_id=None):  # several similar, low scores: nothing stands out
+        hits = real(q, k=k, notebook_id=notebook_id)
+        for hit, score in zip(hits, (0.1, 0.08, 0.07, 0.06)):
+            hit["score"] = score
+        return hits
+    monkeypatch.setattr(retriever, "retrieve", weak)
     r = _ask("receipt for a rocket fuel tank")
     assert "Closest passages found:" in r["reply"] and "policy.docx >" in r["reply"] and 1 <= len(r["sources"]) <= 3

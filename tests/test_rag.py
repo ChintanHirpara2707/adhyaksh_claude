@@ -113,3 +113,28 @@ def test_chat_attachment_is_indexed_and_answered():
     bad = engine.handle_message("", cid, attachments=[("x.exe", b"MZ")]).data
     assert "Could not index" in bad["reply"]
 
+
+
+def _hit(score, method="tfidf", n=0):
+    return {"text": f"doc > S\nchunk {n}", "filename": "doc", "location": "S", "score": score, "method": method}
+
+
+def test_a_lone_standout_chunk_is_accepted_below_the_minimum_score():
+    hits = [_hit(0.1)] + [_hit(0.0, n=i) for i in range(1, 4)]  # a long table row: weak score, the only match
+    assert answerer.relevant(hits) == [hits[0]]
+    assert answerer.relevant([_hit(0.1), _hit(0.04, n=1)]) == [_hit(0.1)]  # at least twice the second best
+    assert answerer.relevant([_hit(0.1), _hit(0.06, n=1)]) == []  # not clearly ahead
+    assert answerer.relevant([_hit(0.03), _hit(0.0, n=1)]) == []  # below the floor
+    assert len(answerer.relevant([_hit(0.5), _hit(0.2, n=1), _hit(0.01, n=2)])) == 2  # ordinary threshold unchanged
+    assert answerer.relevant([_hit(0.2, "local"), _hit(0.0, "local", 1)]) == []  # embeddings: own floor (0.25)
+    assert answerer.relevant([_hit(0.3, "local"), _hit(0.1, "local", 1)]) == [_hit(0.3, "local")]
+
+
+def test_the_answer_uses_a_standout_chunk_and_all_zero_scores_are_not_found(monkeypatch):
+    fresh_env()
+    monkeypatch.setattr(retriever, "retrieve", lambda q, k=4, notebook_id=None: [_hit(0.1)] + [_hit(0.0, n=i) for i in range(1, 4)])
+    a = answerer.answer("any question").data
+    assert a["found"] and a["sources"] and "chunk 0" in a["answer"]
+    monkeypatch.setattr(retriever, "retrieve", lambda q, k=4, notebook_id=None: [_hit(0.0, n=i) for i in range(4)])
+    a = answerer.answer("any question").data
+    assert not a["found"] and a["answer"] == "Not found in your documents."

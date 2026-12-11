@@ -30,7 +30,20 @@ def _threshold(method: str) -> float:
 
 
 def _source_lines(sources: list[dict]) -> str:
-    return "Sources:\n" + "\n".join(f"[{s['n']}] {s['file']}, {s['location']}" for s in sources)
+    return "Sources:\n" + "\n".join(f"[{s['n']}] {s['file']} > {s['location']}" if s["location"] else f"[{s['n']}] {s['file']}"
+                                    for s in sources)
+
+
+def body(hit: dict) -> str:
+    """The passage without its "<document> > <heading path>" first line (the citation shows that)."""
+    first, _, rest = hit["text"].partition("\n")
+    return rest if rest and first.startswith(hit["filename"]) else hit["text"]
+
+
+def closest_text(closest: list[dict]) -> str:
+    """The closest passages, labelled, for when nothing matched well enough to answer."""
+    lines = "\n".join(f"[{c['n']}] {c['text']}" for c in closest)
+    return "Closest passages found:\n" + lines + "\n\n" + _source_lines(closest)
 
 
 def answer(question: str, notebook_id: int | None = None) -> Result:
@@ -39,12 +52,16 @@ def answer(question: str, notebook_id: int | None = None) -> Result:
     hits = retriever.retrieve(question, notebook_id=notebook_id)
     good = [h for h in hits if h["score"] >= _threshold(h.get("method", "tfidf"))]
     if not good:
-        return Result.success({"answer": responses.t("doc_not_found"), "sources": [], "mode": "none", "found": False})
+        near = [h for h in hits if h["score"] > 0][:3]
+        closest = [{"n": i + 1, "file": h["filename"], "location": h["location"], "score": round(h["score"], 3),
+                    "text": body(h)[:300]} for i, h in enumerate(near)]
+        return Result.success({"answer": responses.t("doc_not_found"), "sources": [], "mode": "none", "found": False,
+                               "closest": closest})
     good = good[:3]
     sources = [{"n": i + 1, "file": h["filename"], "location": h["location"], "score": round(h["score"], 3)}
                for i, h in enumerate(good)]
     if base.available():
-        passages = "\n\n".join(f"[{i + 1}] ({h['filename']}, {h['location']}) {h['text']}" for i, h in enumerate(good))
+        passages = "\n\n".join(f"[{i + 1}] ({h['filename']} > {h['location']}) {body(h)}" for i, h in enumerate(good))
         res = base.ask("Answer the question using only the numbered passages below. After each statement cite the passage "
                        "number in square brackets, like [1]. If the passages do not contain the answer, or the request is "
                        f"not about them (for example writing new code or text), reply with exactly {NOT_IN_SOURCES} and "
@@ -56,6 +73,6 @@ def answer(question: str, notebook_id: int | None = None) -> Result:
         if res.ok:
             return Result.success({"answer": res.data.strip() + "\n\n" + _source_lines(sources), "sources": sources,
                                    "mode": "llm", "found": True})
-    text = "\n\n".join(f"{h['text']} [{i + 1}]" for i, h in enumerate(good))
+    text = "\n\n".join(f"{body(h)} [{i + 1}]" for i, h in enumerate(good))
     return Result.success({"answer": text + "\n\n" + _source_lines(sources), "sources": sources, "mode": "extractive",
                            "found": True})

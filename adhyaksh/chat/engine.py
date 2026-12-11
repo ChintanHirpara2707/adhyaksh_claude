@@ -244,18 +244,37 @@ def _native_dispatch(text: str, ctx: context.Context, convo_id: int, lang: str, 
     return _native_reply(res, ctx, text)
 
 
-def _context_answer(text: str, ctx: context.Context, lang: str) -> _Reply | None:
-    """Answer a question from the user's own memory or attached documents before guessing an intent."""
-    if not (_is_question(text) or _GENERAL_CUES.search(text)):
+def _context_answer(text: str, ctx: context.Context, lang: str, force: bool = False) -> _Reply | None:
+    """Answer a question from the user's own memory or attached documents before guessing an intent. `force`: any
+    message, not only a question (the notebook goes first for everything that is not a clear command)."""
+    if not (force or _is_question(text) or _GENERAL_CUES.search(text)):
         return None
-    hit = store.best_match(text)
-    if hit:
-        return _Reply(_t("memory_recall", lang, answer=hit["answer"]), "memory_recall", action="memory")
+    if _is_question(text) or _GENERAL_CUES.search(text):
+        hit = store.best_match(text)
+        if hit:
+            return _Reply(_t("memory_recall", lang, answer=hit["answer"]), "memory_recall", action="memory")
     if sources.count() > 0:  # the active notebook has sources: answer from them when they match
         res = answerer.answer(text)
         if res.data.get("found"):
             return _Reply(res.data["answer"], "doc_question", action="doc_answer", sources=res.data["sources"])
+        ctx.closest = res.data.get("closest") or None  # shown only if nothing else answers
     return None
+
+
+# A clear action command (create, delete, open, rename, close, volume, remind and the like) never goes to the notebook.
+_ACTION_START = re.compile(
+    r"^\s*(?:please\s+|pls\s+|kindly\s+)?(?:create|make|new|delete|remove|erase|open|launch|start|run|rename|move|copy|close|quit|"
+    r"exit|kill|end|mute|unmute|set|turn|switch|increase|decrease|raise|lower|volume|brightness|remind|reminder|lock|sleep|"
+    r"restart|shut\s*down|minimi[sz]e|maximi[sz]e|screenshot|clear|empty)\b", re.IGNORECASE)
+
+
+def _is_clear_action(text: str) -> bool:
+    """A single, unambiguous command: not a question for the notebook. Several steps count as commands too."""
+    return bool(_ACTION_START.search(text) or router.split_steps(text) or _looks_multi_step(text) or _handled_locally(text))
+
+
+_NOT_FOUND_REPLY = re.compile(r"\bnot found\b|could(?:n't| not) find|can(?:'t|not) find|no (?:matching|relevant|such)|"
+                              r"did not find|didn't find|nothing (?:found|matched)", re.IGNORECASE)
 
 
 def _finish_agent_confirmation(ctx: context.Context, accept: bool,
@@ -1011,6 +1030,17 @@ def confirm(conversation_id: int, accept: bool) -> Result:
 
 
 def _process(text: str, ctx: context.Context, convo_id: int, lang: str, mode: str = "cowork") -> _Reply:
+    """Route one message. When nothing answered it and the notebook had weak passages, add the closest three."""
+    ctx.closest = None
+    r = _route(text, ctx, convo_id, lang, mode)
+    if ctx.closest and not r.sources and r.stream is None and _NOT_FOUND_REPLY.search(r.text or ""):
+        r.text = r.text + "\n\n" + answerer.closest_text(ctx.closest)
+        r.sources = [{k: c[k] for k in ("n", "file", "location", "score")} for c in ctx.closest]
+    ctx.closest = None
+    return r
+
+
+def _route(text: str, ctx: context.Context, convo_id: int, lang: str, mode: str = "cowork") -> _Reply:
     low = text.strip().casefold().rstrip(".!")
     answer = speech.yes_no(text)  # True, False or None; accepts spoken forms in five language styles
     if ctx.pending_agent_confirm and answer is not None:
@@ -1100,6 +1130,12 @@ def _process(text: str, ctx: context.Context, convo_id: int, lang: str, mode: st
         # A question about a named document is answered from it, and a question about the models from the capability
         # text, on every path (before the agent and the notebook); neither is a file command.
         return _dispatch(fq.intent, text, fq.slots, ctx, convo_id, lang, mode=mode)
+    if sources.count() > 0 and not _is_clear_action(text):
+        # The active notebook has sources: anything that is not a clear command goes to it first. Only when nothing
+        # relevant is found do the workspace file tools and then the general model get the message.
+        hit = _context_answer(text, ctx, lang, force=True)
+        if hit is not None:
+            return hit
     local_first = config.get("routing") == "local_first"
     if agent_native.available() and not (local_first and _handled_locally(text)):
         fast = frames.command(text) if local_first else None

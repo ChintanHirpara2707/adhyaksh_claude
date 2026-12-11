@@ -19,6 +19,7 @@ class Context:
     agent_steps: list | None = None       # steps from the last agent run
     images: list | None = None            # image bytes attached to the message being handled
     has_sources: bool = False             # documents were attached in this conversation
+    closest: list | None = None           # weak notebook passages for the message being handled (shown if nothing answers)
 
 
 _CTX: dict[int, Context] = {}

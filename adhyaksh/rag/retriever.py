@@ -49,6 +49,8 @@ def retrieve(question: str, k: int = 4, notebook_id: int | None = None) -> list[
     if notebook_id is None:
         from adhyaksh.rag import sources
         notebook_id = sources.active_id()
+    from adhyaksh.rag import loader
+    loader.reindex_stale(notebook_id)  # documents made by an older chunking are indexed again from the stored copy
     rows = _rows(notebook_id)
     if not rows:
         return []

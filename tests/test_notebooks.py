@@ -52,7 +52,7 @@ def test_answers_carry_numbered_citations():
     fresh_env()
     loader.ingest_bytes("warranty.txt", WARRANTY)
     a = answerer.answer("what is the warranty period").data
-    assert "[1]" in a["answer"] and "Sources:\n[1] warranty.txt, Section 1" in a["answer"]
+    assert "[1]" in a["answer"] and "Sources:\n[1] warranty.txt > Section 1" in a["answer"]
     assert a["sources"][0] == {"n": 1, "file": "warranty.txt", "location": "Section 1", "score": a["sources"][0]["score"]}
 
 

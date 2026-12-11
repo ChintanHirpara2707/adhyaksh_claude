@@ -31,3 +31,4 @@ build/
 tests/eval/results.csv
 tests/eval/real_results.csv
 tests/eval/nlu_results.csv
+desktop.ini

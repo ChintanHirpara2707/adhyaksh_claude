@@ -111,3 +111,65 @@ def test_plain_text_and_csv_blocks(tmp_path):
     c = tmp_path / "p.csv"
     c.write_text("name,city\nAsha,Surat\nRavi,Rajkot\n", encoding="utf-8")
     assert [b[1] for b in loader.blocks(c)] == ["name: Asha; city: Surat", "name: Ravi; city: Rajkot"]
+
+
+# ---- routing: the notebook goes first ----------------------------------------------------------------------------------
+def _ask(text, cid=None):
+    from adhyaksh.chat import context, engine
+    return engine.handle_message(text, cid or context.new_conversation()).data
+
+
+def _with_policy_doc(tmp_path):
+    f = tmp_path / "policy.docx"
+    _docx(f)
+    assert loader.ingest(str(f)).ok
+
+
+def test_a_question_goes_to_the_notebook_before_the_agent(tmp_path, monkeypatch):
+    from adhyaksh.chat import engine
+    fresh_env()
+    _with_policy_doc(tmp_path)
+
+    def agent_must_not_run(*a, **k):
+        raise AssertionError("the notebook has to answer first")
+    monkeypatch.setattr(engine.agent_native, "available", lambda: True)
+    monkeypatch.setattr(engine.agent_native, "run", agent_must_not_run)
+    r = _ask("what is the warranty for the kettle")
+    assert r["intent"] == "doc_question" and "Warranty: 1 year" in r["reply"] and r["sources"]
+    assert "Not found in your workspace" not in r["reply"]
+
+
+def test_commands_are_not_taken_by_the_notebook(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from adhyaksh import config
+    from adhyaksh.chat import context, engine
+    fresh_env()
+    _with_policy_doc(tmp_path)
+    monkeypatch.setattr(engine.answerer, "answer",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("a command must not search the notebook")))
+    cid = context.new_conversation()
+    assert _ask("create notes.txt with buy milk", cid)["intent"] == "file_create"
+    assert (Path(config.get("default_work_folder")) / "notes.txt").read_text(encoding="utf-8").strip() == "buy milk"
+    assert _ask("remind me in 20 minutes to stretch", cid)["intent"] == "reminder_set"
+    assert _ask("create a warranty file and open it", cid)["intent"] != "doc_question"
+
+
+def test_without_sources_the_notebook_is_not_asked(monkeypatch):
+    from adhyaksh.chat import engine
+    fresh_env()
+    monkeypatch.setattr(engine.answerer, "answer",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("no sources: nothing to search")))
+    assert _ask("hello there")["reply"]
+
+
+def test_weak_passages_are_shown_when_nothing_else_answers(tmp_path, monkeypatch):
+    from adhyaksh.chat import engine
+    fresh_env()
+    _with_policy_doc(tmp_path)
+    monkeypatch.setattr(engine, "_llm_answer",
+                        lambda text, *a, **k: engine._Reply("Not found in your workspace files or documents.", "knowledge_question"))
+    monkeypatch.setattr(engine.registry, "predict", lambda t: ("knowledge_question", 0.99, 0.9))  # no trained model here
+    monkeypatch.setattr(engine.factorized, "cross_check", lambda t, i: (True, ""))
+    r = _ask("receipt for a rocket fuel tank")
+    assert "Closest passages found:" in r["reply"] and "policy.docx >" in r["reply"] and 1 <= len(r["sources"]) <= 3
